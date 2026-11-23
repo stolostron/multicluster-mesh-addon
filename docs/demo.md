@@ -228,18 +228,13 @@ Apply an OperatorPolicy on the hub to install it on cluster1 and cluster2.
 The policy uses `mesh-placement`, so it will also install the operator when you select cluster3 later.
 See [Install the Service Mesh Operator](operator-installation.md) for governance framework setup, version pinning, and adding clusters later.
 
-Wait for the policy to report `Compliant` for both initial clusters before creating the mesh:
+Apply the policy and let the operator deploy in the background while you create the mesh.
+You'll wait for it to report `Compliant` before installing Istio in step 7:
 
 ~~~bash
 oc --context "$HUB_CONTEXT" apply \
   -n "$MESH_NAMESPACE" \
   -f samples/operator-policy-ossm.yaml
-for CLUSTER in "$CLUSTER_A" "$CLUSTER_B"; do
-  oc --context "$HUB_CONTEXT" wait \
-    --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER}\")].compliant}=Compliant" \
-    policy/policy-ossm-operator -n "$MESH_NAMESPACE" --timeout=15m
-done
-oc --context "$HUB_CONTEXT" get policy/policy-ossm-operator -n "$MESH_NAMESPACE"
 ~~~
 
 ### 6. Create the mesh
@@ -252,11 +247,6 @@ oc --context "$HUB_CONTEXT" apply \
   -n "$MESH_NAMESPACE" \
   -f samples/openshift.yaml
 
-oc --context "$HUB_CONTEXT" get \
-  "multiclustermesh/$MESH_NAME" \
-  -n "$MESH_NAMESPACE" \
-  -o yaml
-
 oc --context "$HUB_CONTEXT" wait \
   --for=condition=Ready=True \
   "multiclustermesh/$MESH_NAME" \
@@ -265,11 +255,13 @@ oc --context "$HUB_CONTEXT" wait \
 
 oc --context "$HUB_CONTEXT" get \
   "multiclustermesh/$MESH_NAME" \
-  -n "$MESH_NAMESPACE"
+  -n "$MESH_NAMESPACE" \
+  -o jsonpath='{range .status.clusterStatus[*]}{.clusterName}{" discovery="}{.conditions[?(@.type=="DiscoveryDistributed")].status}{" trust="}{.conditions[?(@.type=="TrustDistributed")].status}{"\n"}{end}'
 ~~~
 
 When the mesh reports `Ready=True`, shared trust is in place for the initial members.
 Endpoint discovery is also distributed and available on every member.
+The last command prints the per-cluster discovery and trust conditions that gate `Ready`.
 Next, you'll start Istio and verify that the control planes can discover one another.
 See [readiness limits](api-reference.md#readiness-limits) for what this condition covers.
 
@@ -287,6 +279,18 @@ echo "$CP_NAMESPACE"
 ### 7. Start Istio on the first two clusters
 
 The clusters now have the trust and discovery resources they need.
+The operator has been deploying in the background since step 5.
+Wait for its policy to report `Compliant` for both clusters before installing Istio:
+
+~~~bash
+for CLUSTER in "$CLUSTER_A" "$CLUSTER_B"; do
+  oc --context "$HUB_CONTEXT" wait \
+    --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER}\")].compliant}=Compliant" \
+    policy/policy-ossm-operator -n "$MESH_NAMESPACE" --timeout=5m
+done
+oc --context "$HUB_CONTEXT" get policy/policy-ossm-operator -n "$MESH_NAMESPACE"
+~~~
+
 Use the samples to deploy [Istio CNI](../samples/istio/istiocni.yaml), an [Istio control plane](../samples/istio/istio.yaml), and an [east-west gateway](../samples/istio/eastwest-gateway.yaml) on each cluster.
 Both control planes use `openshift-mesh` as their mesh name and trust domain, and the namespace saved in `CP_NAMESPACE`.
 Give each control plane its own cluster name and network identity as shown below.
@@ -495,7 +499,7 @@ oc --context "$HUB_CONTEXT" wait \
   --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_C}\")].compliant}=Compliant" \
   policy/policy-ossm-operator \
   -n "$MESH_NAMESPACE" \
-  --timeout=15m
+  --timeout=5m
 oc --context "$HUB_CONTEXT" get \
   "multiclustermesh/$MESH_NAME" \
   -n "$MESH_NAMESPACE"

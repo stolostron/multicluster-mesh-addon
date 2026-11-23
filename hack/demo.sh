@@ -409,33 +409,28 @@ demo_wait
 
 demo_title "Step 5: Installing the mesh operator"
 demo_comment <<EOF
-The mesh operator is a prerequisite that needs to be installed before deploying the mesh.
+The mesh operator is a prerequisite for the Istio control planes that we'll deploy later.
 We'll install it on the selected clusters with an OperatorPolicy, using the same placement as the mesh.
 
 Apply the OperatorPolicy.
 EOF
 run_kubectl_apply hub "${OPERATOR_POLICY_SAMPLE}" -n "${MESH_NAMESPACE}"
-demo_comment "Wait for the OperatorPolicy to become Compliant (operator installed and healthy on the selected spokes)."
-for cluster in "${SPOKE_CLUSTERS[@]:0:2}"; do
-    run_kubectl hub wait --for="'jsonpath={.status.status[?(@.clustername==\"${cluster}\")].compliant}=Compliant'" \
-        "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}" --timeout=15m
-done
-run_kubectl hub get "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}"
+demo_comment "The operator now deploys on the spokes in the background while we set up the mesh."
 demo_wait
 
 demo_title "Step 6: Creating the MultiClusterMesh"
-demo_comment "Create the MultiClusterMesh resource on the hub. The add-on watches this resource and prepares trust and discovery on the selected clusters."
+demo_comment <<EOF
+Create the MultiClusterMesh resource on the hub.
+The add-on watches this resource and prepares trust and discovery on the selected clusters.
+EOF
 run_kubectl_apply hub "${MESH_SAMPLE}" -n "${MESH_NAMESPACE}"
 demo_wait
-demo_comment <<EOF
-While the selected clusters are being prepared, let's check in on the mesh.
-We should see trust being distributed to each selected cluster.
-EOF
-demo_run "${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o yaml | yq -C .status | bat"
 demo_comment "Wait for the add-on to report the mesh ready. Istio itself remains customer-managed."
 run_kubectl hub wait --for=condition=Ready=True "multiclustermesh/${MESH_NAME}" \
     -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
 run_kubectl hub get "multiclustermesh/${MESH_NAME}" -n "${MESH_NAMESPACE}"
+demo_comment "Check each cluster's discovery and trust conditions."
+demo_run "${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o yaml | yq -C .status.clusterStatus | bat"
 demo_comment "Read the auto-derived control plane namespace from the mesh status."
 demo_run "export CP_NAMESPACE=\$(${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o jsonpath='{.status.controlPlaneNamespace}')"
 demo_run "echo \"\${CP_NAMESPACE}\""
@@ -446,7 +441,14 @@ demo_comment <<EOF
 The add-on has finished preparing the clusters.
 Now we'll install the Istio components on each one, just like the user would.
 
+The operator has been deploying in the background.
+Let's wait for it to become Compliant before installing Istio.
 EOF
+for cluster in "${SPOKE_CLUSTERS[@]:0:2}"; do
+    run_kubectl hub wait --for="'jsonpath={.status.status[?(@.clustername==\"${cluster}\")].compliant}=Compliant'" \
+        "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
+done
+run_kubectl hub get "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}"
 if [[ "${PLATFORM}" == "openshift" ]]; then
     demo_comment "The east-west gateway needs a LoadBalancer address. On bare-metal clusters, make sure MetalLB or an equivalent provider is set up."
 fi
@@ -521,17 +523,15 @@ The shared Placement selects ${SPOKE_CLUSTERS[2]} for the OperatorPolicy and mes
 Add it alongside the cluster's Istio network identity.
 EOF
 run_kubectl hub label managedcluster "${SPOKE_CLUSTERS[2]}" mesh-demo=enabled topology.istio.io/network=network-c --overwrite
-demo_wait
-demo_comment "Check the MultiClusterMesh status while ${SPOKE_CLUSTERS[2]} joins the mesh."
-demo_run "${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o yaml | yq -C .status | bat"
-demo_wait
 demo_comment "Let's wait for the add-on to add ${SPOKE_CLUSTERS[2]} to the mesh status and report the mesh ready."
 run_kubectl hub wait --for="'jsonpath={.status.clusterStatus[?(@.clusterName==\"${SPOKE_CLUSTERS[2]}\")].clusterName}=${SPOKE_CLUSTERS[2]}'" \
     --for=condition=Ready=True \
     "multiclustermesh/${MESH_NAME}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
+demo_run "${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o yaml | yq -C .status | bat"
+demo_wait
 demo_comment "The operator policy will ensure the operator is installed on ${SPOKE_CLUSTERS[2]}."
 run_kubectl hub wait --for="'jsonpath={.status.status[?(@.clustername==\"${SPOKE_CLUSTERS[2]}\")].compliant}=Compliant'" \
-    "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}" --timeout=15m
+    "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
 run_kubectl hub get "multiclustermesh/${MESH_NAME}" -n "${MESH_NAMESPACE}"
 demo_wait
 
