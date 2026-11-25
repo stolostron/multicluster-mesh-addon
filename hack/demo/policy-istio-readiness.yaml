@@ -1,0 +1,62 @@
+# Demo readiness policy: reports Compliant once the control planes and east-west gateways the generated bundle deployed are actually up,
+# so the demo can wait for readiness from the hub instead of the spokes.
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-istio-readiness
+spec:
+  remediationAction: inform
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: istio-ready
+        spec:
+          remediationAction: inform
+          severity: low
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: sailoperator.io/v1
+                kind: Istio
+                metadata:
+                  name: default
+                status:
+                  conditions:
+                    - type: Ready
+                      status: "True"
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: eastwest-gateway-ready
+        spec:
+          remediationAction: inform
+          severity: low
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: gateway.networking.k8s.io/v1
+                kind: Gateway
+                metadata:
+                  name: eastwestgateway
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "${MESH_NAME}").status.controlPlaneNamespace hub}}'
+                status:
+                  conditions:
+                    - type: Programmed
+                      status: "True"
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-istio-readiness
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: ${PLACEMENT_NAME}
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-istio-readiness

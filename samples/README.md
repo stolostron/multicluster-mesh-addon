@@ -70,11 +70,17 @@ Decomposed manifests with hub templates for use with the [PolicyGenerator Kustom
 
 IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
 
-Set the mesh namespace, Placement name, and mesh-name policy label in `policygenerator/policygenerator.yaml`, then build and apply:
+Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders with envsubst into a copy of the directory, then build and apply:
 
 ```bash
-kustomize build --enable-alpha-plugins samples/policygenerator/ \
+render_dir="$(mktemp -d)"
+cp -r samples/policygenerator/. "${render_dir}"/
+MESH_NAMESPACE=mesh-system MESH_NAME=basic-mesh PLACEMENT_NAME=mesh-placement \
+  envsubst < samples/policygenerator/policygenerator.yaml \
+  > "${render_dir}/policygenerator.yaml"
+kustomize build --enable-alpha-plugins "${render_dir}" \
   | kubectl apply -n mesh-system -f -
+rm -rf "${render_dir}"
 ```
 
 See [Configure Istio with PolicyGenerator](../docs/istio-policygenerator.md) for the full guide.

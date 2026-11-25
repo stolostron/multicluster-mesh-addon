@@ -18,6 +18,8 @@ read -r -a SPOKE_CLUSTERS <<< "${SPOKE_CLUSTERS}"
 ((${#SPOKE_CLUSTERS[@]} == 3)) || fail "SPOKE_CLUSTERS must contain three cluster names"
 
 MESH_NAMESPACE=mesh-system
+MESH_PLACEMENT=mesh-placement
+POLICY_RENDER_DIR=/tmp/mcm-addon-demo
 CM_NAME=ACM
 OPERATOR_NAME=OSSM
 BOOKINFO_REF="${BOOKINFO_REF:-release-${ISTIO_VERSION%.*}}"
@@ -26,6 +28,7 @@ DEMO_COMMAND_PAUSE=${DEMO_COMMAND_PAUSE:-3}
 TYPEWRITER_DELAY=${TYPEWRITER_DELAY:-0.03}
 HELM="${HELM:-helm}"
 ISTIOCTL="${ISTIOCTL:-istioctl}"
+KUSTOMIZE="${KUSTOMIZE:-kustomize}"
 
 export BAT_STYLE=plain
 export BAT_PAGING=never
@@ -76,9 +79,13 @@ case "${PLATFORM}" in
         ;;
 esac
 
-for tool in "${KUBECTL}" clear envsubst bat yq "${HELM}" "${ISTIOCTL}"; do
+for tool in "${KUBECTL}" clear envsubst bat yq "${HELM}" "${ISTIOCTL}" "${KUSTOMIZE}"; do
     command -v "${tool}" >/dev/null 2>&1 || fail "required command not found: ${tool}"
 done
+policy_generator_home="${KUSTOMIZE_PLUGIN_HOME:-${HOME}/.config/kustomize/plugin}"
+if [[ ! -x "${policy_generator_home}/policy.open-cluster-management.io/v1/policygenerator/PolicyGenerator" ]]; then
+    fail "PolicyGenerator kustomize plugin not found under ${policy_generator_home}; run 'make demo-dev-env' or see docs/istio-policygenerator.md#prerequisites"
+fi
 
 if [[ -n "${DEMO_DRY_RUN}" ]]; then
     TYPEWRITER_DELAY=0
@@ -165,42 +172,37 @@ run_kubectl_apply() {
     demo_run cat "$2"
 }
 
-run_kubectl_apply_envsubst() {
-    # $1 is the cluster, $2 is the manifest, and later arguments are env var assignments.
-    demo_run "${*:3} envsubst < $2 | ${KUBECTL} --kubeconfig ${KUBECONFIGS[$1]} apply -f -"
-    demo_run "${*:3} envsubst < $2 | yq -C . | bat"
-}
-
 run_helm() {
     demo_run "${HELM}" --kubeconfig "${KUBECONFIGS[hub]}" "$@"
 }
 
-configure_istio_spoke() {
-    if [[ "${PLATFORM}" == "openshift" ]]; then
-        demo_comment "Create the istio-cni namespace and install Istio CNI on $1."
-        run_kubectl_apply "$1" samples/istio/istiocni-namespace.yaml
-        run_kubectl_apply "$1" samples/istio/istiocni.yaml
-        demo_wait
-    fi
-    demo_comment "Create the Istio control plane on $1 with the matching multi-cluster settings."
-    run_kubectl_apply_envsubst "$1" samples/istio/istio.yaml "MESH_NAME=${MESH_NAME} CLUSTER_NAME=$1 NETWORK=$2 CP_NAMESPACE=\${CP_NAMESPACE}"
-    demo_wait
-    demo_comment "Create the east-west Gateway for forwarding traffic between the networks."
-    run_kubectl_apply_envsubst "$1" samples/istio/eastwest-gateway.yaml "NETWORK=$2 CP_NAMESPACE=\${CP_NAMESPACE}"
+apply_policy() {
+    # $1 is the cluster, $2 is the manifest, and later arguments are env var assignments.
+    # Raw policy manifests carry no namespace, so apply them into the mesh namespace.
+    demo_run "${*:3} envsubst < $2 | ${KUBECTL} --kubeconfig ${KUBECONFIGS[$1]} apply -n ${MESH_NAMESPACE} -f -"
+    demo_run "${*:3} envsubst < $2 | yq -C . | bat"
 }
 
-wait_for_istio_spoke() {
-    local DEMO_COMMAND_PAUSE=0
-    demo_comment "Wait for istiod to become available on $1."
-    run_kubectl "$1" wait --for=create deployment/istiod \
-        -n "\"\${CP_NAMESPACE}\"" --timeout="${DEMO_TIMEOUT}"
-    run_kubectl "$1" wait --for=condition=Available deployment/istiod \
-        -n "\"\${CP_NAMESPACE}\"" --timeout="${DEMO_TIMEOUT}"
-    demo_comment "Wait for the east-west Gateway to receive a LoadBalancer address."
-    run_kubectl "$1" wait --for=create service/eastwestgateway-istio \
-        -n "\"\${CP_NAMESPACE}\"" --timeout="${DEMO_TIMEOUT}"
-    run_kubectl "$1" wait --for=jsonpath='{.status.loadBalancer.ingress}' service/eastwestgateway-istio \
-        -n "\"\${CP_NAMESPACE}\"" --timeout="${DEMO_TIMEOUT}"
+install_istio_policy() {
+    demo_comment "Generate the Istio policy using the Policy Generator."
+    demo_comment "Copy the sample so that we can wire it up to deploy with our mesh."
+    demo_run "cp -r samples/policygenerator/. ${POLICY_RENDER_DIR}/"
+
+    demo_comment "Update the Policy Generator copy to use our mesh."
+    demo_run "MESH_NAMESPACE=${MESH_NAMESPACE} MESH_NAME=${MESH_NAME} PLACEMENT_NAME=${MESH_PLACEMENT} envsubst < samples/policygenerator/policygenerator.yaml > ${POLICY_RENDER_DIR}/policygenerator.yaml"
+    demo_run "cat ${POLICY_RENDER_DIR}/policygenerator.yaml"
+    demo_wait
+    demo_comment "It contains the Istio and east-west gateway manifests, which resolve the per-cluster values dynamically through hub templates."
+    demo_run "cat samples/policygenerator/istio-manifests/istio.yaml"
+    demo_run "cat samples/policygenerator/istio-manifests/eastwest-gateway.yaml"
+    demo_wait
+
+    demo_comment <<EOF
+Now, generate the actual policy bundle and deploy it on the hub.
+${CM_NAME}'s policy controller will make sure it's applied on all clusters selected by the placement.
+EOF
+    demo_run "${KUSTOMIZE} build --enable-alpha-plugins ${POLICY_RENDER_DIR} > ${POLICY_RENDER_DIR}/bundle.yaml"
+    run_kubectl hub apply -n "${MESH_NAMESPACE}" -f "${POLICY_RENDER_DIR}/bundle.yaml"
 }
 
 run_istioctl_remote_clusters() {
@@ -297,14 +299,17 @@ Welcome to the multi-cluster service mesh add-on demo.
 The demo runs scripted commands on a real ${CM_NAME} cluster set.
 You can copy each command and run it yourself.
 
-We'll install the ${OPERATOR_NAME} operator using the sample OperatorPolicy.
-The add-on prepares each selected cluster's control-plane namespace, shared trust, and endpoint discovery.
-We'll create the Istio and application resources as the user.
+The add-on prepares the mesh for installation:
+ * Creates each selected cluster's control-plane namespace.
+ * Distributes shared trust.
+ * Distributes the necessary resources for endpoint discovery.
+
+Once the mesh is prepared, we'll use standard ${CM_NAME} resources to install Istio using the ${OPERATOR_NAME} operator.
 
 We'll start with two clusters, then add a third to show how to scale out.
 We'll use the Bookinfo sample app to show traffic distributing across the clusters.
 EOF
-[ "$PLATFORM" == "openshift" ] && demo_comment "The demo will also install and launch the OSSM console plugin."
+[[ "${PLATFORM}" == "openshift" ]] && demo_comment "The demo will also install and launch the OSSM console plugin."
 demo_comment <<EOF
 
 The demo pauses at key points so you can read the results before continuing.
@@ -394,26 +399,25 @@ demo_wait
 
 demo_title "Step 4: Selecting the initial mesh members"
 demo_comment <<EOF
-Each MultiClusterMesh references a Placement that selects its member clusters.
-For this demo, the mesh and OperatorPolicy share a Placement selecting clusters labeled mesh-demo=enabled from the default ClusterSet.
-EOF
-demo_comment <<EOF
-The add-on currently supports the multi-network multi-primary topology, so that's what we'll deploy.
+Throughout the demo we'll use a Placement selecting clusters labeled as mesh-demo=enabled from the default ClusterSet.
+
+The add-on prepares the resources that the multi-network multi-primary topology needs, so that's what we'll deploy.
 Label the first two clusters for selection and give them their Istio network identities.
 EOF
 run_kubectl hub label managedcluster "${SPOKE_CLUSTERS[0]}" mesh-demo=enabled topology.istio.io/network=network-a --overwrite
 run_kubectl hub label managedcluster "${SPOKE_CLUSTERS[1]}" mesh-demo=enabled topology.istio.io/network=network-b --overwrite
-demo_comment "Bind the default ClusterSet to the mesh namespace and create the Placement the MultiClusterMesh will reference."
+demo_comment "Bind the default ClusterSet to the mesh namespace and create the Placement."
 run_kubectl_apply hub hack/demo/mesh-placement.yaml -n "${MESH_NAMESPACE}"
 demo_wait
 
 demo_title "Step 5: Installing the mesh operator"
 demo_comment <<EOF
-The mesh operator is a prerequisite for the Istio control planes that we'll deploy later.
-We'll install it on the selected clusters with an OperatorPolicy, using the same placement as the mesh.
+The ${OPERATOR_NAME} operator is a prerequisite for deploying the Istio control planes.
+We'll install it using an OperatorPolicy, referencing the Placement we just created.
 
 Apply the OperatorPolicy.
 EOF
+INSTALLED_POLICIES=("${OPERATOR_POLICY_NAME}")
 run_kubectl_apply hub "${OPERATOR_POLICY_SAMPLE}" -n "${MESH_NAMESPACE}"
 demo_comment "The operator now deploys on the spokes in the background while we set up the mesh."
 demo_wait
@@ -421,55 +425,51 @@ demo_wait
 demo_title "Step 6: Creating the MultiClusterMesh"
 demo_comment <<EOF
 Create the MultiClusterMesh resource on the hub.
+The mesh references the same Placement we already created, which selects the member clusters.
 The add-on watches this resource and prepares trust and discovery on the selected clusters.
 EOF
 run_kubectl_apply hub "${MESH_SAMPLE}" -n "${MESH_NAMESPACE}"
 demo_wait
-demo_comment "Wait for the add-on to report the mesh ready. Istio itself remains customer-managed."
+demo_comment "Wait for the add-on to report the mesh ready."
 run_kubectl hub wait --for=condition=Ready=True "multiclustermesh/${MESH_NAME}" \
     -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
 run_kubectl hub get "multiclustermesh/${MESH_NAME}" -n "${MESH_NAMESPACE}"
-demo_comment "Check each cluster's discovery and trust conditions."
+demo_comment "Let's check each cluster's specific conditions."
 demo_run "${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o yaml | yq -C .status.clusterStatus | bat"
-demo_comment "Read the auto-derived control plane namespace from the mesh status."
+demo_comment "Read the auto-derived control plane namespace from the mesh status, which we'll use to access Istio on each cluster."
 demo_run "export CP_NAMESPACE=\$(${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o jsonpath='{.status.controlPlaneNamespace}')"
 demo_run "echo \"\${CP_NAMESPACE}\""
 demo_wait
 
-demo_title "Step 7: Deploying Istio and checking connectivity"
+demo_title "Step 7: Deploying Istio"
 demo_comment <<EOF
 The add-on has finished preparing the clusters.
-Now we'll install the Istio components on each one, just like the user would.
-
-The operator has been deploying in the background.
-Let's wait for it to become Compliant before installing Istio.
+Now we'll install the Istio components through ${CM_NAME} policies.
+We set the policies to use the same Placement as the mesh, so they apply to the same selected clusters.
 EOF
-for cluster in "${SPOKE_CLUSTERS[@]:0:2}"; do
-    run_kubectl hub wait --for="'jsonpath={.status.status[?(@.clustername==\"${cluster}\")].compliant}=Compliant'" \
-        "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
-done
-run_kubectl hub get "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}"
 if [[ "${PLATFORM}" == "openshift" ]]; then
-    demo_comment "The east-west gateway needs a LoadBalancer address. On bare-metal clusters, make sure MetalLB or an equivalent provider is set up."
+    demo_comment "Install Istio CNI, a cluster-level prerequisite, with its own policy."
+    INSTALLED_POLICIES+=("policy-istiocni")
+    apply_policy hub samples/policy-istiocni.yaml "CNI_PLACEMENT_NAME=${MESH_PLACEMENT}"
 fi
-demo_title "Step 7.1: Deploying Istio on ${SPOKE_CLUSTERS[0]}"
-configure_istio_spoke "${SPOKE_CLUSTERS[0]}" network-a
-demo_wait
-
-demo_title "Step 7.2: Deploying Istio on ${SPOKE_CLUSTERS[1]}"
-configure_istio_spoke "${SPOKE_CLUSTERS[1]}" network-b
-demo_wait
-
-demo_title "Step 7.3: Waiting for Istio to come up"
+install_istio_policy
 demo_comment <<EOF
-Istio is deploying on both clusters.
-Let's give it a couple of moments to come up.
+The operator has been deploying in the background.
+The Istio policy applies the control plane as soon as the operator is ready.
+
+Apply a readiness policy that will help us track when the control planes and east-west gateways are up.
 EOF
-wait_for_istio_spoke "${SPOKE_CLUSTERS[0]}"
-wait_for_istio_spoke "${SPOKE_CLUSTERS[1]}"
+INSTALLED_POLICIES+=("policy-istio-readiness")
+apply_policy hub hack/demo/policy-istio-readiness.yaml \
+    "MESH_NAME=${MESH_NAME} PLACEMENT_NAME=${MESH_PLACEMENT}"
+for policy in "${INSTALLED_POLICIES[@]}"; do
+    demo_comment "Wait for ${policy} to become Compliant."
+    DEMO_COMMAND_PAUSE=0 run_kubectl hub wait --for="'jsonpath={.status.compliant}'=Compliant" \
+        "policy/${policy}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
+done
 demo_comment <<EOF
 
-Both control planes are up.
+The multi-cluster mesh is deployed and running!
 Let's check that the clusters can see each other before deploying Bookinfo.
 EOF
 run_istioctl_remote_clusters "${SPOKE_CLUSTERS[0]}"
@@ -513,40 +513,36 @@ demo_wait
 demo_title "Step 9: Scaling out to another cluster"
 demo_comment <<EOF
 Now that we've seen requests cross between the first two clusters, let's add a third one.
-We'll label ${SPOKE_CLUSTERS[2]} for selection and install Istio there.
+Since we're using the same Placement for the mesh and the ${CM_NAME} policies,
+the cluster will be scaled out automatically once the Placement picks it up.
+The only action we need to do is to label the cluster.
 
-EOF
-
-demo_title "Step 9.1: Add ${SPOKE_CLUSTERS[2]} to the mesh"
-demo_comment <<EOF
-The shared Placement selects ${SPOKE_CLUSTERS[2]} for the OperatorPolicy and mesh.
-Add it alongside the cluster's Istio network identity.
+Label the cluster as mesh-demo=enabled and set its Istio network identity.
 EOF
 run_kubectl hub label managedcluster "${SPOKE_CLUSTERS[2]}" mesh-demo=enabled topology.istio.io/network=network-c --overwrite
-demo_comment "Let's wait for the add-on to add ${SPOKE_CLUSTERS[2]} to the mesh status and report the mesh ready."
+demo_comment "Let's wait for the mesh add-on to add ${SPOKE_CLUSTERS[2]} to the mesh status and report the mesh ready."
 run_kubectl hub wait --for="'jsonpath={.status.clusterStatus[?(@.clusterName==\"${SPOKE_CLUSTERS[2]}\")].clusterName}=${SPOKE_CLUSTERS[2]}'" \
     --for=condition=Ready=True \
     "multiclustermesh/${MESH_NAME}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
 demo_run "${KUBECTL} --kubeconfig ${KUBECONFIGS[hub]} get multiclustermesh/${MESH_NAME} -n ${MESH_NAMESPACE} -o yaml | yq -C .status | bat"
-demo_wait
-demo_comment "The operator policy will ensure the operator is installed on ${SPOKE_CLUSTERS[2]}."
-run_kubectl hub wait --for="'jsonpath={.status.status[?(@.clustername==\"${SPOKE_CLUSTERS[2]}\")].compliant}=Compliant'" \
-    "policy/${OPERATOR_POLICY_NAME}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
 run_kubectl hub get "multiclustermesh/${MESH_NAME}" -n "${MESH_NAMESPACE}"
 demo_wait
-
-demo_title "Step 9.2: Configure Istio on ${SPOKE_CLUSTERS[2]}"
-demo_comment "Now that the cluster is bootstrapped we'll install Istio, just like the user would."
-configure_istio_spoke "${SPOKE_CLUSTERS[2]}" network-c
-wait_for_istio_spoke "${SPOKE_CLUSTERS[2]}"
-demo_comment "Check that ${SPOKE_CLUSTERS[2]} can see the rest of the mesh."
+demo_comment "The policies we applied scale out automatically to ${SPOKE_CLUSTERS[2]}, let's wait for them to finish."
+for policy in "${INSTALLED_POLICIES[@]}"; do
+    # The policies are already Compliant on the first two clusters, so the aggregate would return before cluster3 reports; wait on cluster3's own status.
+    demo_comment "Wait for ${policy} to become Compliant on ${SPOKE_CLUSTERS[2]}."
+    DEMO_COMMAND_PAUSE=0 run_kubectl hub wait \
+        --for="'jsonpath={.status.status[?(@.clustername==\"${SPOKE_CLUSTERS[2]}\")].compliant}=Compliant'" \
+        "policy/${policy}" -n "${MESH_NAMESPACE}" --timeout="${DEMO_TIMEOUT}"
+done
+demo_comment <<EOF
+The multi-cluster mesh successfully scaled out to ${SPOKE_CLUSTERS[2]}.
+Check that ${SPOKE_CLUSTERS[2]} can see the rest of the mesh.
+EOF
 run_istioctl_remote_clusters "${SPOKE_CLUSTERS[2]}"
 demo_wait
-
-demo_title "Step 9.3: Deploy Bookinfo v3 and verify traffic"
 demo_comment <<EOF
-Istio is up and running on ${SPOKE_CLUSTERS[2]} and connected to the rest of the mesh.
-We'll deploy another version of Bookinfo on it, and see that traffic gets sent to all 3 clusters.
+Now that ${SPOKE_CLUSTERS[2]} is part of the mesh, let's deploy another version of Bookinfo on it and see that traffic gets sent to all 3 clusters.
 
 Deploy the third reviews version on the new cluster.
 EOF
@@ -605,10 +601,11 @@ if [[ "${PLATFORM}" == "kind" ]]; then
 else
     demo_comment <<EOF
 When you're ready to clean up:
-- Delete istio.sailoperator.io/default on each spoke so the operator stops recreating its components.
-- Delete multiclustermesh/${MESH_NAME} from ${MESH_NAMESPACE} on the hub; spoke cleanup runs asynchronously.
-- Delete the ${MESH_NAMESPACE} namespace on the hub, including its OperatorPolicy, and the bookinfo namespace on each spoke.
+- Delete the bookinfo namespace on each spoke.
+- Delete the ${MESH_NAMESPACE} namespace on the hub, which cleans up the mesh, including Istio and IstioCNI, from the spokes.
 - Remove mesh-demo labels and restore the clusters' original network labels.
-The add-on, operators, and shared IstioCNI resources will stay installed.
+- Delete ${POLICY_RENDER_DIR}, containing the Istio policy generator and bundle.
+
+The add-on and the operators stay installed.
 EOF
 fi

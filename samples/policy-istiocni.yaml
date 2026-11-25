@@ -10,11 +10,12 @@
 # Wait for this policy to report Compliant before deploying mesh workloads.
 # Compliance includes the IstioCNI Ready condition.
 #
-# Before applying, replace <CNI_PLACEMENT_NAME> with the Placement that
-# selects the clusters needing IstioCNI.
+# Before applying, set CNI_PLACEMENT_NAME to the Placement that selects the
+# clusters needing IstioCNI, then render with envsubst.
 #
 # Apply on the hub:
-#   kubectl apply -n <namespace> -f samples/policy-istiocni.yaml
+#   CNI_PLACEMENT_NAME=<placement-name> \
+#     envsubst < samples/policy-istiocni.yaml | kubectl apply -n <namespace> -f -
 #   kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 #     policy/policy-istiocni -n <namespace> --timeout=10m
 apiVersion: policy.open-cluster-management.io/v1
@@ -86,7 +87,7 @@ metadata:
 placementRef:
   apiGroup: cluster.open-cluster-management.io
   kind: Placement
-  name: <CNI_PLACEMENT_NAME>
+  name: ${CNI_PLACEMENT_NAME}
 subjects:
   - apiGroup: policy.open-cluster-management.io
     kind: Policy

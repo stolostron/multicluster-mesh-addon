@@ -5,13 +5,14 @@ Bookinfo's reviews service makes the result visible: each response identifies th
 
 Red Hat Advanced Cluster Management (ACM) provides the hub and manages the clusters.
 The mesh add-on distributes the shared trust and endpoint-discovery resources that connect their Istio control planes.
-You'll install Istio and the application on each cluster.
+You'll install Istio through ACM policies and deploy the application on each cluster.
 On OpenShift, you'll also explore the mesh in the OpenShift Service Mesh (OSSM) Console.
 
 You can [run an interactive demo](#run-the-interactive-demo) or [follow the OpenShift walkthrough](#openshift-walkthrough) at your own pace.
 A local kind demo is also available if you don't have an OpenShift environment.
 
-> **Note:** The walkthrough uses `oc` for OpenShift. Use `kubectl` for these commands if you're using a local kind environment.
+> **Note:** The walkthrough targets OpenShift and uses `oc` with the OpenShift samples, `samples/openshift.yaml` and `samples/operator-policy-ossm.yaml`.
+> The interactive demo runs the equivalent flow on kind with `kubectl`, `samples/basic.yaml`, and `samples/operator-policy-sail.yaml` via `make demo-sail`.
 
 ## Before you begin
 
@@ -24,7 +25,7 @@ Run all commands from the root of a local checkout of this repository.
 | --- | --- |
 | Interactive demo on OpenShift | Bash 4 or newer, Go, `make`, `oc`, `envsubst`, `yq`, and `bat` |
 | Interactive demo on kind | Bash 4 or newer, Go, `make`, `kubectl`, `envsubst`, `yq`, `bat`, and Docker or Podman |
-| OpenShift walkthrough by hand | Bash 4 or newer, `oc`, Helm, `istioctl`, `envsubst`, and `yq` |
+| OpenShift walkthrough by hand | Bash 4 or newer, `oc`, Helm, `istioctl`, `envsubst`, `yq`, `kustomize`, and the [PolicyGenerator Kustomize plugin](istio-policygenerator.md#prerequisites) |
 
 For either interactive demo, use the Go version specified in [go.mod](../go.mod).
 
@@ -115,6 +116,11 @@ List them to see the starting topology:
 
 ~~~bash
 oc --context "$HUB_CONTEXT" get managedclusters
+
+oc --context "$HUB_CONTEXT" wait \
+  --for=condition=ManagedClusterConditionAvailable=True \
+  managedcluster/"$CLUSTER_A" managedcluster/"$CLUSTER_B" managedcluster/"$CLUSTER_C" \
+  --timeout=5m
 ~~~
 
 The add-on will use ACM to distribute discovery resources to the mesh members.
@@ -128,7 +134,8 @@ oc --context "$HUB_CONTEXT" patch clustermanager cluster-manager \
 
 Next, prepare the spokes for the gateways that will carry traffic between their networks.
 These gateways use Gateway API resources.
-If your spokes do not already provide Gateway API, install its CRDs:
+If your spokes already provide Gateway API, skip this block, since the server-side apply replaces existing CRDs.
+Otherwise, install the CRDs:
 
 ~~~bash
 for CONTEXT in "$SPOKE_A_CONTEXT" "$SPOKE_B_CONTEXT" "$SPOKE_C_CONTEXT"; do
@@ -149,6 +156,13 @@ Otherwise, install the Red Hat cert-manager Operator from the `redhat-operators`
 oc --context "$HUB_CONTEXT" apply \
   -f hack/demo/cert-manager-operator.yaml
 
+oc --context "$HUB_CONTEXT" wait \
+  --for=create \
+  deployment/cert-manager \
+  deployment/cert-manager-cainjector \
+  deployment/cert-manager-webhook \
+  -n cert-manager \
+  --timeout=5m
 oc --context "$HUB_CONTEXT" wait \
   --for=condition=Available \
   deployment/cert-manager \
@@ -229,7 +243,7 @@ The policy uses `mesh-placement`, so it will also install the operator when you 
 See [Install the Service Mesh Operator](operator-installation.md) for governance framework setup, version pinning, and adding clusters later.
 
 Apply the policy and let the operator deploy in the background while you create the mesh.
-You'll wait for it to report `Compliant` before installing Istio in step 7:
+Step 7 waits for it to report `Compliant` together with the Istio policies:
 
 ~~~bash
 oc --context "$HUB_CONTEXT" apply \
@@ -276,70 +290,58 @@ export CP_NAMESPACE="$(oc --context "$HUB_CONTEXT" get \
 echo "$CP_NAMESPACE"
 ~~~
 
-### 7. Start Istio on the first two clusters
+### 7. Deploy Istio
 
 The clusters now have the trust and discovery resources they need.
-The operator has been deploying in the background since step 5.
-Wait for its policy to report `Compliant` for both clusters before installing Istio:
+Install the Istio components through ACM policies that use the same Placement as the mesh, so they apply to the same selected clusters.
+
+For OpenShift, install [Istio CNI](../samples/policy-istiocni.yaml) first with its own policy:
 
 ~~~bash
-for CLUSTER in "$CLUSTER_A" "$CLUSTER_B"; do
-  oc --context "$HUB_CONTEXT" wait \
-    --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER}\")].compliant}=Compliant" \
-    policy/policy-ossm-operator -n "$MESH_NAMESPACE" --timeout=5m
-done
-oc --context "$HUB_CONTEXT" get policy/policy-ossm-operator -n "$MESH_NAMESPACE"
+CNI_PLACEMENT_NAME=mesh-placement \
+  envsubst < samples/policy-istiocni.yaml | \
+  oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f -
 ~~~
 
-Use the samples to deploy [Istio CNI](../samples/istio/istiocni.yaml), an [Istio control plane](../samples/istio/istio.yaml), and an [east-west gateway](../samples/istio/eastwest-gateway.yaml) on each cluster.
-Both control planes use `openshift-mesh` as their mesh name and trust domain, and the namespace saved in `CP_NAMESPACE`.
-Give each control plane its own cluster name and network identity as shown below.
-
-To configure Istio from the hub using ACM policies, see [Step 8 of the user guide](user-guide.md#step-8-configure-istio) or the [PolicyGenerator guide](istio-policygenerator.md).
-
-#### 7.1. Start Istio on cluster1
-
-Configure the first control plane for cluster1 on network-a:
+Generate the Istio policy with the [PolicyGenerator sample](../samples/policygenerator/policygenerator.yaml), which reads the control plane namespace from the mesh status and resolves each cluster's name and network from hub state.
+Render the config with the mesh values and build the policy bundle.
+The rendered config and bundle stay in the render directory for inspection:
 
 ~~~bash
-export CLUSTER_NAME="$CLUSTER_A"
-export NETWORK=network-a
-oc --context "$SPOKE_A_CONTEXT" apply -f samples/istio/istiocni-namespace.yaml
-oc --context "$SPOKE_A_CONTEXT" apply -f samples/istio/istiocni.yaml
-envsubst < samples/istio/istio.yaml | \
-  oc --context "$SPOKE_A_CONTEXT" apply -f -
-envsubst < samples/istio/eastwest-gateway.yaml | \
-  oc --context "$SPOKE_A_CONTEXT" apply -f -
+render_dir=/tmp/mcm-addon-demo
+cp -r samples/policygenerator/. "$render_dir"/
+MESH_NAMESPACE="$MESH_NAMESPACE" MESH_NAME="$MESH_NAME" PLACEMENT_NAME=mesh-placement \
+  envsubst < samples/policygenerator/policygenerator.yaml \
+  > "$render_dir/policygenerator.yaml"
+kustomize build --enable-alpha-plugins "$render_dir" > "$render_dir/bundle.yaml"
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
-#### 7.2. Start Istio on cluster2
-
-Repeat the setup on cluster2, using its own cluster name and network-b:
+The operator has been deploying in the background since step 5, and the Istio policy applies the control plane once it is ready.
+Apply a small readiness policy that inform-checks the Istio `Ready` condition and the east-west gateway's `Programmed` status, so its `Compliant` means the control planes are up and the gateways are programmed:
 
 ~~~bash
-export CLUSTER_NAME="$CLUSTER_B"
-export NETWORK=network-b
-oc --context "$SPOKE_B_CONTEXT" apply -f samples/istio/istiocni-namespace.yaml
-oc --context "$SPOKE_B_CONTEXT" apply -f samples/istio/istiocni.yaml
-envsubst < samples/istio/istio.yaml | \
-  oc --context "$SPOKE_B_CONTEXT" apply -f -
-envsubst < samples/istio/eastwest-gateway.yaml | \
-  oc --context "$SPOKE_B_CONTEXT" apply -f -
+MESH_NAME="$MESH_NAME" PLACEMENT_NAME=mesh-placement \
+  envsubst < hack/demo/policy-istio-readiness.yaml | \
+  oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f -
 ~~~
 
-#### 7.3. Verify mesh connectivity
-
-Wait for both control planes to become available and for their east-west gateways to receive LoadBalancer addresses:
+Wait for the operator, CNI, and readiness policies to report `Compliant`:
 
 ~~~bash
-for CONTEXT in "$SPOKE_A_CONTEXT" "$SPOKE_B_CONTEXT"; do
-  oc --context "$CONTEXT" wait --for=condition=Available \
-    deployment/istiod -n "$CP_NAMESPACE" --timeout=5m
-  oc --context "$CONTEXT" wait \
-    --for=jsonpath='{.status.loadBalancer.ingress}' \
-    service/eastwestgateway-istio -n "$CP_NAMESPACE" --timeout=5m
-done
+oc --context "$HUB_CONTEXT" wait \
+  --for="jsonpath={.status.compliant}=Compliant" \
+  policy/policy-ossm-operator -n "$MESH_NAMESPACE" --timeout=5m
+oc --context "$HUB_CONTEXT" wait \
+  --for="jsonpath={.status.compliant}=Compliant" \
+  policy/policy-istiocni -n "$MESH_NAMESPACE" --timeout=10m
+oc --context "$HUB_CONTEXT" wait \
+  --for="jsonpath={.status.compliant}=Compliant" \
+  policy/policy-istio-readiness -n "$MESH_NAMESPACE" --timeout=5m
 ~~~
+
+For direct spoke access instead of policies, see [Configure Istio (Manual)](istio-manual.md).
+For pre-built policies without build tools, see [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
 
 With the control planes running, use `istioctl` to see whether each cluster has connected to its peer:
 
@@ -460,10 +462,6 @@ The counts can vary between runs.
 ### 9. Add a third cluster to the mesh
 
 Now expand the mesh while keeping the client and Service address unchanged.
-Select cluster3, let the policy and add-on prepare it, then deploy Istio and reviews v3 there.
-
-#### 9.1. Select cluster3
-
 Add the selection label and network identity to cluster3:
 
 ~~~bash
@@ -471,63 +469,44 @@ oc --context "$HUB_CONTEXT" label managedcluster "$CLUSTER_C" \
   mesh-demo=enabled topology.istio.io/network=network-c --overwrite
 ~~~
 
-The Placement now selects cluster3 for both the mesh and the operator installation policy.
-View the mesh status as the new member joins:
-
-~~~bash
-oc --context "$HUB_CONTEXT" get \
-  "multiclustermesh/$MESH_NAME" \
-  -n "$MESH_NAMESPACE" \
-  -o yaml
-~~~
-
+The Placement now selects cluster3 for both the mesh and the policies.
 Wait for the controller to add cluster3 to the mesh status and for the mesh to report `Ready=True` again:
 
 ~~~bash
 oc --context "$HUB_CONTEXT" wait \
   --for="jsonpath={.status.clusterStatus[?(@.clusterName==\"${CLUSTER_C}\")].clusterName}=${CLUSTER_C}" \
+  "multiclustermesh/$MESH_NAME" \
+  -n "$MESH_NAMESPACE" \
+  --timeout=5m
+oc --context "$HUB_CONTEXT" wait \
   --for=condition=Ready=True \
   "multiclustermesh/$MESH_NAME" \
   -n "$MESH_NAMESPACE" \
   --timeout=5m
 ~~~
 
-Then wait for the installation policy to report `Compliant` for cluster3:
+View the mesh status with its new member:
 
 ~~~bash
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_C}\")].compliant}=Compliant" \
-  policy/policy-ossm-operator \
+oc --context "$HUB_CONTEXT" get \
+  "multiclustermesh/$MESH_NAME" \
   -n "$MESH_NAMESPACE" \
-  --timeout=5m
+  -o yaml
 oc --context "$HUB_CONTEXT" get \
   "multiclustermesh/$MESH_NAME" \
   -n "$MESH_NAMESPACE"
 ~~~
 
-Cluster3 now has the operator and shared trust it needs.
-Next, start its Istio control plane.
-
-#### 9.2. Start Istio on cluster3
-
-Use the same Istio setup as the first two clusters:
+The policies already select it, so the operator and Istio roll out without a new apply.
+Wait for the operator, CNI, and readiness policies to report `Compliant` on cluster3.
+The wait is per cluster because the policies are already `Compliant` on the first two clusters, so waiting on their overall status would return before cluster3 reports:
 
 ~~~bash
-export CLUSTER_NAME="$CLUSTER_C"
-export NETWORK=network-c
-oc --context "$SPOKE_C_CONTEXT" apply -f samples/istio/istiocni-namespace.yaml
-oc --context "$SPOKE_C_CONTEXT" apply -f samples/istio/istiocni.yaml
-envsubst < samples/istio/istio.yaml | \
-  oc --context "$SPOKE_C_CONTEXT" apply -f -
-envsubst < samples/istio/eastwest-gateway.yaml | \
-  oc --context "$SPOKE_C_CONTEXT" apply -f -
-oc --context "$SPOKE_C_CONTEXT" wait \
-  --for=condition=Available deployment/istiod \
-  -n "$CP_NAMESPACE" --timeout=5m
-oc --context "$SPOKE_C_CONTEXT" wait \
-  --for=jsonpath='{.status.loadBalancer.ingress}' \
-  service/eastwestgateway-istio \
-  -n "$CP_NAMESPACE" --timeout=5m
+for POLICY in policy-ossm-operator policy-istiocni policy-istio-readiness; do
+  oc --context "$HUB_CONTEXT" wait \
+    --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_C}\")].compliant}=Compliant" \
+    "policy/${POLICY}" -n "$MESH_NAMESPACE" --timeout=10m
+done
 ~~~
 
 Check that cluster3 can see the rest of the mesh:
@@ -535,8 +514,6 @@ Check that cluster3 can see the rest of the mesh:
 ~~~bash
 istioctl remote-clusters --context "$SPOKE_C_CONTEXT" -i "$CP_NAMESPACE"
 ~~~
-
-#### 9.3. Deploy reviews v3 and see all three clusters answer
 
 Deploy reviews v3 on cluster3 with the same Service names.
 All three versions will now be reachable through the existing reviews address:
@@ -593,6 +570,9 @@ oc --context "$HUB_CONTEXT" apply \
   -f hack/demo/kiali-ossm-subscription.yaml
 
 oc --context "$HUB_CONTEXT" wait \
+  --for=create deployment/kiali-operator \
+  -n openshift-operators --timeout=10m
+oc --context "$HUB_CONTEXT" wait \
   --for=condition=Available \
   deployment/kiali-operator \
   -n openshift-operators \
@@ -605,6 +585,8 @@ Create the OSSMConsole resource with Fleet Service Mesh enabled:
 oc --context "$HUB_CONTEXT" apply \
   -f hack/demo/ossm-console.yaml
 
+oc --context "$HUB_CONTEXT" wait \
+  --for=create consoleplugin/ossmconsole --timeout=10m
 oc --context "$HUB_CONTEXT" get ossmconsole -A
 oc --context "$HUB_CONTEXT" get consoleplugin ossmconsole
 ~~~
@@ -624,35 +606,22 @@ In the OpenShift Console, navigate to the Fleet Service Mesh perspective:
 
 > **Note:** Fleet Service Mesh is a developer preview, so the available views depend on the installed plugin version and its support for the MultiClusterMesh API.
 
-Use the OperatorPolicy to inspect operator installation status.
-
 ### Clean up
 
-When you're finished, remove the Istio resources first so the operator stops recreating the control planes:
-
-~~~bash
-for CONTEXT in "$SPOKE_A_CONTEXT" "$SPOKE_B_CONTEXT" "$SPOKE_C_CONTEXT"; do
-  oc --context "$CONTEXT" delete istio.sailoperator.io default
-done
-~~~
-
-Delete the mesh to remove the control plane namespaces and the trust and discovery resources on its members.
-Cleanup on the spokes runs asynchronously, so allow time for those resources to disappear.
-Then delete the demo namespace on the hub, which also removes its policy and certificate resources:
-
-~~~bash
-oc --context "$HUB_CONTEXT" delete \
-  "multiclustermesh/$MESH_NAME" \
-  -n "$MESH_NAMESPACE"
-oc --context "$HUB_CONTEXT" delete namespace "$MESH_NAMESPACE"
-~~~
-
-Remove the Bookinfo namespace from each spoke:
+When you're finished, remove the Bookinfo namespace from each spoke:
 
 ~~~bash
 for CONTEXT in "$SPOKE_A_CONTEXT" "$SPOKE_B_CONTEXT" "$SPOKE_C_CONTEXT"; do
   oc --context "$CONTEXT" delete namespace bookinfo
 done
+~~~
+
+Then delete the demo namespace on the hub.
+The mesh finishes its spoke cleanup before the namespace goes, and pruning removes the Istio and IstioCNI resources from the spokes.
+Pruning runs asynchronously, so allow time for those resources to disappear:
+
+~~~bash
+oc --context "$HUB_CONTEXT" delete namespace "$MESH_NAMESPACE"
 ~~~
 
 Remove the demo selection labels and restore the previous network labels.
@@ -666,7 +635,13 @@ for CLUSTER in "$CLUSTER_A" "$CLUSTER_B" "$CLUSTER_C"; do
 done
 ~~~
 
-> **Note:** The add-on, mesh operator, and shared IstioCNI resources remain installed.
+Finally, remove the rendered policy bundle:
+
+~~~bash
+rm -rf /tmp/mcm-addon-demo
+~~~
+
+> **Note:** The add-on and the operators remain installed: the mesh operator, cert-manager, and on OpenShift the console's Kiali operator and `OSSMConsole` resource.
 > Keep them if you plan to run another demo or use them for other meshes.
 
 ## References
