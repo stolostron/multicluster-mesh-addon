@@ -133,7 +133,7 @@ If your spokes do not already provide Gateway API, install its CRDs:
 ~~~bash
 for CONTEXT in "$SPOKE_A_CONTEXT" "$SPOKE_B_CONTEXT" "$SPOKE_C_CONTEXT"; do
   oc --context "$CONTEXT" apply --server-side \
-    -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml
+    -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.0/standard-install.yaml
 done
 ~~~
 
@@ -226,6 +226,7 @@ oc --context "$HUB_CONTEXT" apply \
 Each mesh member needs the OSSM operator to run Istio.
 Apply an OperatorPolicy on the hub to install it on cluster1 and cluster2.
 The policy uses `mesh-placement`, so it will also install the operator when you select cluster3 later.
+See [Install the Service Mesh Operator](operator-installation.md) for governance framework setup, version pinning, and adding clusters later.
 
 Wait for the policy to report `Compliant` for both initial clusters before creating the mesh:
 
@@ -290,6 +291,8 @@ Use the samples to deploy [Istio CNI](../samples/istio/istiocni.yaml), an [Istio
 Both control planes use `openshift-mesh` as their mesh name and trust domain, and the namespace saved in `CP_NAMESPACE`.
 Give each control plane its own cluster name and network identity as shown below.
 
+To configure Istio from the hub using ACM policies, see [Step 8 of the user guide](user-guide.md#step-8-configure-istio) or the [PolicyGenerator guide](istio-policygenerator.md).
+
 #### 7.1. Start Istio on cluster1
 
 Configure the first control plane for cluster1 on network-a:
@@ -297,7 +300,7 @@ Configure the first control plane for cluster1 on network-a:
 ~~~bash
 export CLUSTER_NAME="$CLUSTER_A"
 export NETWORK=network-a
-oc --context "$SPOKE_A_CONTEXT" apply -f hack/demo/istiocni-namespace.yaml
+oc --context "$SPOKE_A_CONTEXT" apply -f samples/istio/istiocni-namespace.yaml
 oc --context "$SPOKE_A_CONTEXT" apply -f samples/istio/istiocni.yaml
 envsubst < samples/istio/istio.yaml | \
   oc --context "$SPOKE_A_CONTEXT" apply -f -
@@ -312,7 +315,7 @@ Repeat the setup on cluster2, using its own cluster name and network-b:
 ~~~bash
 export CLUSTER_NAME="$CLUSTER_B"
 export NETWORK=network-b
-oc --context "$SPOKE_B_CONTEXT" apply -f hack/demo/istiocni-namespace.yaml
+oc --context "$SPOKE_B_CONTEXT" apply -f samples/istio/istiocni-namespace.yaml
 oc --context "$SPOKE_B_CONTEXT" apply -f samples/istio/istiocni.yaml
 envsubst < samples/istio/istio.yaml | \
   oc --context "$SPOKE_B_CONTEXT" apply -f -
@@ -351,14 +354,14 @@ A client can then call one address and receive responses from either cluster.
 
 #### 8.1. Deploy reviews v1 and ratings on cluster1
 
-The examples use Istio 1.30.4 and fetch Bookinfo from the matching release branch.
+The examples use Istio 1.31.4 and fetch Bookinfo from the matching release branch.
 Set `ISTIO_VERSION` to the version supported by your OSSM installation, and use a matching `istioctl` version.
 Start with reviews v1 and the ratings service on cluster1.
 The other reviews versions will call this ratings service to retrieve star ratings.
 Create the reviews and ratings Services and ServiceAccounts on each cluster so the calls can cross the mesh.
 
 ~~~bash
-export ISTIO_VERSION=1.30.4
+export ISTIO_VERSION=1.31.4
 export BOOKINFO_REF="release-${ISTIO_VERSION%.*}"
 export BOOKINFO_MANIFEST="https://raw.githubusercontent.com/openshift-service-mesh/istio/$BOOKINFO_REF/samples/bookinfo/platform/kube/bookinfo.yaml"
 
@@ -508,7 +511,7 @@ Use the same Istio setup as the first two clusters:
 ~~~bash
 export CLUSTER_NAME="$CLUSTER_C"
 export NETWORK=network-c
-oc --context "$SPOKE_C_CONTEXT" apply -f hack/demo/istiocni-namespace.yaml
+oc --context "$SPOKE_C_CONTEXT" apply -f samples/istio/istiocni-namespace.yaml
 oc --context "$SPOKE_C_CONTEXT" apply -f samples/istio/istiocni.yaml
 envsubst < samples/istio/istio.yaml | \
   oc --context "$SPOKE_C_CONTEXT" apply -f -
