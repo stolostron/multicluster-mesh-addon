@@ -16,11 +16,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	workfake "open-cluster-management.io/api/client/work/clientset/versioned/fake"
+	workinformers "open-cluster-management.io/api/client/work/informers/externalversions"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	clusterv1beta1 "open-cluster-management.io/api/cluster/v1beta1"
 	workv1 "open-cluster-management.io/api/work/v1"
 	workv1alpha1 "open-cluster-management.io/api/work/v1alpha1"
 	msav1beta1 "open-cluster-management.io/managed-serviceaccount/apis/authentication/v1beta1"
+	"open-cluster-management.io/sdk-go/pkg/apis/work/v1/applier"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -1549,6 +1552,14 @@ func newTestScheme() *runtime.Scheme {
 	_ = certmanagerv1.AddToScheme(scheme)
 	_ = msav1beta1.AddToScheme(scheme)
 	return scheme
+}
+
+// newTestWorkApplier returns a WorkApplier backed by a fake work clientset so tests can drive a full Reconcile.
+// The lister is empty, so every Apply goes through create/patch against the returned clientset.
+func newTestWorkApplier(objects ...runtime.Object) (*applier.WorkApplier, *workfake.Clientset) {
+	workClient := workfake.NewSimpleClientset(objects...) //nolint:staticcheck // SA1019: no non-deprecated alternative exists
+	informers := workinformers.NewSharedInformerFactory(workClient, 0)
+	return applier.NewWorkApplierWithTypedClient(workClient, informers.Work().V1().ManifestWorks().Lister()), workClient
 }
 
 func meshOwnedWork(namespace, name, meshName, meshNamespace string) workv1.ManifestWork {
