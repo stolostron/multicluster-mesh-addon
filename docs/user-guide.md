@@ -288,9 +288,7 @@ For GitOps workflows with Kustomize, see [Configure Istio with PolicyGenerator](
 
 ### Prevent self-signed CA fallback
 
-Wait for MultiClusterMesh `Ready=True` before installing istiod. On newly selected clusters, policy propagation can race with certificate distribution even after the initial setup.
-
-When the addon is used to manage trust distribution, enable `PILOT_DISABLE_SELF_SIGNED_CA` in the Istio CR to prevent istiod from generating or reusing its own self-signed CA when `cacerts` is missing:
+`PILOT_DISABLE_SELF_SIGNED_CA` is the protection. When the addon manages trust distribution, enable it in the Istio CR so istiod fails closed instead of generating or reusing its own self-signed CA when `cacerts` is missing:
 
 ```yaml
 spec:
@@ -300,7 +298,9 @@ spec:
         PILOT_DISABLE_SELF_SIGNED_CA: "true"
 ```
 
-The flag was added in [Istio 1.32](https://istio.io/latest/news/releases/1.32.x/announcing-1.32/change-notes/). Verify support in your Sail/OSSM control-plane version before uncommenting it in the samples. Older versions without this feature remain unprotected by the setting; sequence Istio installation after trust distribution on each added cluster.
+Wait for MultiClusterMesh `Ready=True` before the first Istio install. This confirms trust and discovery are distributed and the control plane secrets exist. The wait is a setup prerequisite, not scale-out protection: on a newly selected cluster, policy propagation can still race with certificate distribution.
+
+The flag was added in [Istio 1.32](https://istio.io/latest/news/releases/1.32.x/announcing-1.32/change-notes/); verify support in your Sail/OSSM control-plane version before uncommenting it in the samples. Below 1.32 there is no automatic protection: istiod falls back to a self-signed root CA when `cacerts` is missing at startup. The Step 8 policy does not wait for trust distribution, so sequence installation on a newly added cluster after its trust distribution completes, or verify `cacerts` exists before istiod starts.
 
 If the CA bundle is missing, istiod fails startup and Kubernetes retries it. Startup can succeed once a valid bundle is mounted. This setting belongs on the Istio CR; IstioCNI can be installed earlier.
 
