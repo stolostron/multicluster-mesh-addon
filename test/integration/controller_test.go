@@ -31,6 +31,8 @@ import (
 	msav1beta1 "open-cluster-management.io/managed-serviceaccount/apis/authentication/v1beta1"
 )
 
+const rotatedTokenData = "new-token-data"
+
 var _ = Describe("MultiClusterMesh Controller", func() {
 	var (
 		testNs        string
@@ -308,19 +310,13 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 
 			BeforeEach(func() {
 				util.CreateManagedCluster(ctx, k8sClient, clusterName)
-				util.CreatePlacement(ctx, k8sClient, testPlacement, testNs)
-				util.CreatePlacementDecision(ctx, k8sClient, testPlacement, testNs, clusterName)
+				createPlacementWithDecision(testPlacement, testNs, clusterName)
 				mesh = util.CreateMultiClusterMesh(ctx, k8sClient, meshName, testNs, testPlacement)
 				setupMsaTokenSecret(mesh, clusterName)
 			})
 
 			It("should reconcile when ManagedCluster client config URL changes", func() {
-				expectManifestWorkReplicaSet(meshName, testNs, func(g Gomega, mwrset *workv1alpha1.ManifestWorkReplicaSet) {
-					g.Expect(mwrset.Spec.ManifestWorkTemplate.Workload.Manifests).To(HaveLen(1))
-					secret := &corev1.Secret{}
-					g.Expect(unmarshalManifest(mwrset.Spec.ManifestWorkTemplate.Workload.Manifests[0], secret)).To(Succeed())
-					g.Expect(string(secret.Data[clusterName])).To(ContainSubstring("https://" + clusterName + ":6443"))
-				})
+				expectManifestWorkReplicaSet(meshName, testNs, assertRemoteSecretContains(clusterName, "https://"+clusterName+":6443"))
 
 				By("updating the ManagedCluster API server URL")
 				cluster := &clusterv1.ManagedCluster{}
@@ -331,14 +327,7 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 				Expect(cluster.Generation).To(BeNumerically(">", oldGeneration))
 
 				By("verifying the ManifestWorkReplicaSet remote secret reflects the new URL")
-				Eventually(func(g Gomega) {
-					mwrset := &workv1alpha1.ManifestWorkReplicaSet{}
-					g.Expect(k8sClient.Get(ctx, key.Of(meshName, testNs), mwrset)).To(Succeed())
-					g.Expect(mwrset.Spec.ManifestWorkTemplate.Workload.Manifests).To(HaveLen(1))
-					secret := &corev1.Secret{}
-					g.Expect(unmarshalManifest(mwrset.Spec.ManifestWorkTemplate.Workload.Manifests[0], secret)).To(Succeed())
-					g.Expect(string(secret.Data[clusterName])).To(ContainSubstring("https://new-api-server:6443"))
-				}).Should(Succeed())
+				expectManifestWorkReplicaSet(meshName, testNs, assertRemoteSecretContains(clusterName, "https://new-api-server:6443"))
 			})
 		})
 
@@ -1031,7 +1020,7 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 				By("restoring the ManagedCluster and refreshing its discovery credentials")
 				util.CreateManagedCluster(ctx, k8sClient, clusterName)
 				simulateMsaTokenSecretRotation(mesh, clusterName)
-				expectManifestWorkReplicaSet(meshName, testNs, assertRotatedRemoteSecret)
+				expectManifestWorkReplicaSet(meshName, testNs, assertRemoteSecretContains(clusterName, rotatedTokenData))
 
 				By("removing the secret when the missing cluster leaves the PlacementDecision")
 				util.DeleteResource(ctx, k8sClient, &clusterv1.ManagedCluster{}, clusterName, "")
@@ -1075,7 +1064,7 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 
 				It("should wait for rotated credentials to finish rolling out", func() {
 					simulateMsaTokenSecretRotation(mesh, clusterName)
-					expectManifestWorkReplicaSet(meshName, testNs, assertRotatedRemoteSecret)
+					expectManifestWorkReplicaSet(meshName, testNs, assertRemoteSecretContains(clusterName, rotatedTokenData))
 
 					By("simulating the MWRS being distributed by the controller")
 					mwrset := expectManifestWorkReplicaSet(meshName, testNs, expectManifestWorkReplicaSetToHaveOneManifest)
@@ -1436,13 +1425,13 @@ func expectManifestWorkReplicaSetToMatch(g Gomega, expected, actual *workv1alpha
 	g.Expect(actual.Spec).To(Equal(expected.Spec))
 }
 
-func assertRotatedRemoteSecret(g Gomega, mwrset *workv1alpha1.ManifestWorkReplicaSet) {
-	manifests := mwrset.Spec.ManifestWorkTemplate.Workload.Manifests
-	g.Expect(manifests).To(HaveLen(1))
-	secret := &corev1.Secret{}
-	g.Expect(unmarshalManifest(manifests[0], secret)).To(Succeed())
-	clusterName := secret.Annotations["networking.istio.io/cluster"]
-	g.Expect(string(secret.Data[clusterName])).To(ContainSubstring("new-token-data"))
+func assertRemoteSecretContains(clusterName, substring string) func(Gomega, *workv1alpha1.ManifestWorkReplicaSet) {
+	return func(g Gomega, mwrset *workv1alpha1.ManifestWorkReplicaSet) {
+		g.Expect(mwrset.Spec.ManifestWorkTemplate.Workload.Manifests).To(HaveLen(1))
+		secret := &corev1.Secret{}
+		g.Expect(unmarshalManifest(mwrset.Spec.ManifestWorkTemplate.Workload.Manifests[0], secret)).To(Succeed())
+		g.Expect(string(secret.Data[clusterName])).To(ContainSubstring(substring))
+	}
 }
 
 func expectRemoteSecret(manifest workv1.Manifest, clusterName, expectedNamespace string) {
@@ -1478,7 +1467,7 @@ func createMsaSecret(ctx context.Context, k8sClient client.Client, msaName, clus
 func updateMsaSecret(ctx context.Context, k8sClient client.Client, msaName, clusterName string) {
 	secret := &corev1.Secret{}
 	Expect(k8sClient.Get(ctx, key.Of(msaName, clusterName), secret)).To(Succeed())
-	secret.Data["token"] = []byte("new-token-data")
+	secret.Data["token"] = []byte(rotatedTokenData)
 	Expect(k8sClient.Update(ctx, secret)).To(Succeed())
 }
 
