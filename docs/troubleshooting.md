@@ -151,6 +151,18 @@ Common causes:
 - cert-manager failed to issue the certificate (check cert-manager controller logs for details).
 - The cacerts ManifestWork exists but hasn't been applied on the spoke (e.g., the control plane namespace doesn't exist on the spoke cluster).
 
+### Istiod fails startup with self-signed CA disabled
+
+With `PILOT_DISABLE_SELF_SIGNED_CA=true`, istiod fails startup if no plugged-in CA bundle is available. The pod logs contain:
+
+```
+self-signed Istio CA is disabled (PILOT_DISABLE_SELF_SIGNED_CA=true) and no plugged-in CA (cacerts) is configured
+```
+
+Check [cacerts distribution](#no-cacerts-secret-on-spoke-clusters-trustdistributedfalse) and verify that the Secret is mounted in the istiod pod. The `cacerts` volume in the istiod Deployment is `optional: true`, so a restart picks up the Secret once the addon's ManifestWork creates it; you do not need to edit the Deployment.
+
+The flag does not repair certificates already issued by an unintended CA. See [Prevent self-signed CA fallback](user-guide.md#prevent-self-signed-ca-fallback) for configuration and version requirements.
+
 ### Mesh shows PlacementNotFound
 
 The Placement referenced by `spec.placementRef.name` does not exist in the mesh's namespace.
