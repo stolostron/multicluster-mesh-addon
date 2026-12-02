@@ -194,7 +194,7 @@ Plumbing resources (ManifestWorks, ManagedServiceAccounts, Certificates) use a d
 
 The controller lists decisions by Placement-name label in the mesh namespace, deduplicates their cluster names, and sorts them.
 It compares the deduplicated set size with `Placement.status.numberOfSelectedClusters`.
-A mismatch means OCM is still writing the `PlacementDecision` objects, because it updates the count only after every object is written. A mesh that has not yet become ready reports `PlacementDecisionPending` while the counts disagree; a mesh already reporting `Ready=True` keeps that condition, so a brief rescheduling gap does not flap readiness.
+A mismatch means OCM is still writing the `PlacementDecision` objects, because it updates the count only after every object is written. A mesh that has not yet become ready reports `Ready=Unknown` while the counts disagree.
 The reconcile returns without changes, and the `PlacementDecision` and `Placement` watches re-trigger once the counts converge.
 
 A deduplicated set that matches the count can still be a mixed snapshot.
@@ -355,7 +355,7 @@ This lets OCM verify current-generation application through its rollout conditio
   A transient mismatch between the decision list and `status.numberOfSelectedClusters` does not trigger this cleanup.
 - **Missing Placement**: If the referenced Placement does not exist, the controller reports `PlacementNotFound` and does not run cleanup. Existing plumbing stays until the Placement is created or the reference is fixed. `status.clusterStatus` is cleared while the Placement is missing.
 - **Missing ManagedClusters**: Resources for names still present in decisions are retained, including their Certificates when trust remains configured. If all selected objects are missing, the mesh reports `NoClustersSelected`; this does not mean its desired membership is empty.
-- **Placement resolution errors**: If fetching the Placement, listing PlacementDecisions, or resolving a selected ManagedCluster fails, the controller reports `Ready=False` with `ReconcileError` and the underlying error message, then retries with backoff. Cleanup does not run, so existing plumbing stays in place until a reconciliation completes.
+- **Placement resolution errors**: If fetching the Placement, listing PlacementDecisions, or resolving a selected ManagedCluster fails, the controller reports `Ready=Unknown` with `ReconcileError` and the underlying error message, then retries with backoff. Cleanup does not run, so existing plumbing stays in place until a reconciliation completes.
 - **Mesh deletion**: The finalizer requests deletion of labeled ManifestWorks and ManagedServiceAccounts and is removed after those API calls succeed. It does not wait for remote cleanup. Garbage collection removes owned Certificates and the ReplicaSet, and OCM removes the ReplicaSet's remote-secret works. User-created Placements, bindings, issuers, operators, and cluster-scoped Istio resources remain outside addon ownership.
 
 ## Phased Approach

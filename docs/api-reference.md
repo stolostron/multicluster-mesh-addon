@@ -47,7 +47,6 @@ Optional conditions affect `Ready` only when corresponding feature is configured
 | `AllClustersReady` | Mesh | All clusters are ready |
 | `ClustersNotReady` | Mesh | One or more clusters are not ready |
 | `PlacementNotFound` | Mesh | The referenced Placement does not exist. Existing mesh plumbing is left in place. |
-| `PlacementDecisionPending` | Mesh | The referenced Placement status does not match its PlacementDecision entries. Reported only while a mesh has not yet become ready; a ready mesh keeps `Ready=True` across the gap. |
 | `NoClustersSelected` | Mesh | The Placement exists but the mesh has no members, either because the Placement selected zero clusters or because every selected ManagedCluster object is missing. An empty selection removes mesh plumbing after the removal grace period, which covers only clusters that still have `clusterStatus` entries; names still present in the decisions keep their plumbing until the names leave the decisions and the grace period expires. |
 | `ReconcileError` | Mesh | An error occurred during reconciliation |
 | `Selected` | Per-cluster | The cluster is present in the Placement selection |

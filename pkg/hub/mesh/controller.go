@@ -64,8 +64,8 @@ const (
 
 // errDecisionsPending means the PlacementDecision entries don't yet match Placement.Status.NumberOfSelectedClusters.
 // ACM's Placement controller writes PlacementDecision objects one at a time, so during cluster redistribution a cluster can temporarily be missing from all decisions (see ACM-27799).
-// The reconciler returns without making changes.
-// The PlacementDecision and Placement watches re-trigger once the counts converge.
+// The reconciler reports Ready=Unknown with ReconcileError and returns without making changes.
+// The PlacementDecision and Placement watches re-trigger once the counts converge, and the reconcile is requeued as a backstop.
 var errDecisionsPending = errors.New("PlacementDecision entries do not match Placement status")
 
 // RemovalGracePeriod is how long a cluster that left the Placement selection keeps its resources before they are deleted.
@@ -242,6 +242,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			clusters, reconcileErr = r.getClustersFromPlacement(ctx, placement)
 			if errors.Is(reconcileErr, errDecisionsPending) {
 				klog.Infof("%v", reconcileErr)
+				mesh.SetReadyCondition(metav1.ConditionUnknown, meshv1alpha1.ReasonReconcileError,
+					"Waiting for PlacementDecisions for Placement %s to match the Placement status: %v", mesh.Spec.PlacementRef.Name, reconcileErr)
 				return reconcile.Result{}, nil
 			}
 
@@ -262,7 +264,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 
 	if reconcileErr != nil {
 		klog.Errorf("Encountered an error while reconciling MultiClusterMesh %s/%s: %v", mesh.Namespace, mesh.Name, reconcileErr)
-		mesh.SetReadyCondition(metav1.ConditionFalse, meshv1alpha1.ReasonReconcileError, "%v", reconcileErr)
+		mesh.SetReadyCondition(metav1.ConditionUnknown, meshv1alpha1.ReasonReconcileError, "%v", reconcileErr)
 	}
 
 	mesh.Status.ControlPlaneNamespace = mesh.GetControlPlaneNamespace()

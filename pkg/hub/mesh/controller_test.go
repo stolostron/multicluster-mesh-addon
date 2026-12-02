@@ -1087,7 +1087,7 @@ func TestGetClustersFromPlacementErrorPaths(t *testing.T) {
 			expectErr:          false,
 			expectRequeueAfter: 2 * time.Second,
 			expectReadyStatus:  metav1.ConditionFalse,
-			expectReason:       meshv1alpha1.ReasonPlacementDecisionPending,
+			expectReason:       meshv1alpha1.ReasonReconcileError,
 			expectMessage:      "Waiting for PlacementDecisions for Placement test-placement",
 			recover:            recoverDecisionCount,
 		},
