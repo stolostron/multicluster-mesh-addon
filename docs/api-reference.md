@@ -48,7 +48,7 @@ Optional conditions affect `Ready` only when corresponding feature is configured
 | `ClustersNotReady` | Mesh | One or more clusters are not ready |
 | `PlacementNotFound` | Mesh | The referenced Placement does not exist. Existing mesh plumbing is left in place. |
 | `NoClustersSelected` | Mesh | The Placement exists but the mesh has no members, either because the Placement selected zero clusters or because every selected ManagedCluster object is missing. An empty selection removes mesh plumbing after the removal grace period, which covers only clusters that still have `clusterStatus` entries; names still present in the decisions keep their plumbing until the names leave the decisions and the grace period expires. |
-| `ReconcileError` | Mesh | An error occurred during reconciliation |
+| `ReconcileError` | Mesh | An error occurred during reconciliation. When it was reported with `Ready=Unknown`, the controller could not determine the mesh state, either because an API call failed or because the referenced Placement status does not match its PlacementDecision entries yet. Existing mesh plumbing is left in place. |
 | `Selected` | Per-cluster | The cluster is present in the Placement selection |
 | `RemovalPending` | Per-cluster | The cluster left the Placement selection and is removed once the grace period expires |
 | `CertificatePending` | Per-cluster | Trust distribution is waiting for the CA certificate to be issued |

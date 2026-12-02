@@ -194,8 +194,8 @@ Plumbing resources (ManifestWorks, ManagedServiceAccounts, Certificates) use a d
 
 The controller lists decisions by Placement-name label in the mesh namespace, deduplicates their cluster names, and sorts them.
 It compares the deduplicated set size with `Placement.status.numberOfSelectedClusters`.
-A mismatch means OCM is still writing the `PlacementDecision` objects, because it updates the count only after every object is written. A mesh that has not yet become ready reports `Ready=Unknown` while the counts disagree.
-The reconcile returns without changes, and the `PlacementDecision` and `Placement` watches re-trigger once the counts converge.
+
+A mismatch means OCM is still writing the `PlacementDecision` objects, because it updates the count only after every object is written. The mesh reports `Ready=Unknown` with reason `ReconcileError` while the counts disagree. The reconcile makes no other change, and the `PlacementDecision` and `Placement` watches re-trigger once the counts converge.
 
 A deduplicated set that matches the count can still be a mixed snapshot.
 While OCM redistributes decisions, a cluster moving between `PlacementDecision` objects is temporarily absent from the observed set, and a cluster added in the same transition can keep the set size equal to the stale count.

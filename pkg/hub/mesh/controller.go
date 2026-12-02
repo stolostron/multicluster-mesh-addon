@@ -64,8 +64,8 @@ const (
 
 // errDecisionsPending means the PlacementDecision entries don't yet match Placement.Status.NumberOfSelectedClusters.
 // ACM's Placement controller writes PlacementDecision objects one at a time, so during cluster redistribution a cluster can temporarily be missing from all decisions (see ACM-27799).
-// The reconciler reports Ready=Unknown with ReconcileError and returns without making changes.
-// The PlacementDecision and Placement watches re-trigger once the counts converge, and the reconcile is requeued as a backstop.
+// The reconciler reports Ready=Unknown with ReconcileError and returns without touching mesh resources.
+// The PlacementDecision and Placement watches re-trigger once the counts converge.
 var errDecisionsPending = errors.New("PlacementDecision entries do not match Placement status")
 
 // RemovalGracePeriod is how long a cluster that left the Placement selection keeps its resources before they are deleted.
@@ -244,7 +244,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 				klog.Infof("%v", reconcileErr)
 				mesh.SetReadyCondition(metav1.ConditionUnknown, meshv1alpha1.ReasonReconcileError,
 					"Waiting for PlacementDecisions for Placement %s to match the Placement status: %v", mesh.Spec.PlacementRef.Name, reconcileErr)
-				return reconcile.Result{}, nil
+				return reconcile.Result{}, r.updateStatus(ctx, mesh, oldStatus)
 			}
 
 			if reconcileErr == nil {
@@ -267,22 +267,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		mesh.SetReadyCondition(metav1.ConditionUnknown, meshv1alpha1.ReasonReconcileError, "%v", reconcileErr)
 	}
 
-	mesh.Status.ControlPlaneNamespace = mesh.GetControlPlaneNamespace()
-
-	var statusErr error
-	if !reflect.DeepEqual(oldStatus, &mesh.Status) {
-		newStatus := mesh.Status
-		statusErr = retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			latest := &meshv1alpha1.MultiClusterMesh{}
-			if err := r.Get(ctx, req.NamespacedName, latest); err != nil {
-				return err
-			}
-			latest.Status = newStatus
-			return r.Status().Update(ctx, latest)
-		})
-	}
-
-	return reconcile.Result{RequeueAfter: requeueAfter}, errors.Join(reconcileErr, statusErr)
+	return reconcile.Result{RequeueAfter: requeueAfter}, errors.Join(reconcileErr, r.updateStatus(ctx, mesh, oldStatus))
 }
 
 // doReconcile creates resources for clusters with a resolved object and cleans up resources for clusters outside the effective membership.
@@ -347,6 +332,23 @@ func (r *Reconciler) doReconcile(ctx context.Context, mesh *meshv1alpha1.MultiCl
 	}
 
 	return nil
+}
+
+// updateStatus persists the mesh status when it differs from the status observed at the start of the reconcile.
+func (r *Reconciler) updateStatus(ctx context.Context, mesh *meshv1alpha1.MultiClusterMesh, oldStatus *meshv1alpha1.MultiClusterMeshStatus) error {
+	mesh.Status.ControlPlaneNamespace = mesh.GetControlPlaneNamespace()
+	if reflect.DeepEqual(oldStatus, &mesh.Status) {
+		return nil
+	}
+	newStatus := mesh.Status
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		latest := &meshv1alpha1.MultiClusterMesh{}
+		if err := r.Get(ctx, key.Of(mesh.Name, mesh.Namespace), latest); err != nil {
+			return err
+		}
+		latest.Status = newStatus
+		return r.Status().Update(ctx, latest)
+	})
 }
 
 // findMeshesForPlacement returns reconcile requests for all meshes referencing the given Placement.

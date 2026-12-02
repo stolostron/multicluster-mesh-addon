@@ -211,6 +211,26 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 			expectAllManifestWorksDeleted()
 		})
 
+		It("should report ReconcileError while the PlacementDecision count is inconsistent and recover once it settles", func() {
+			util.CreateManagedCluster(ctx, k8sClient, clusterName)
+			createPlacementWithDecision(testPlacement, testNs, clusterName)
+			mesh := util.CreateMultiClusterMesh(ctx, k8sClient, meshName, testNs, testPlacement)
+			simulateDiscoveryDistributed(mesh, clusterName)
+			expectMeshReady(meshName, testNs)
+			cpNsWork, _ := expectControlPlaneNamespace(meshName, testNs, clusterName)
+
+			By("simulating a transient PlacementDecision gap — decisions emptied but NumberOfSelectedClusters still 1")
+			util.UpdatePlacementDecision(ctx, k8sClient, testPlacement+"-decision-1", testNs)
+			expectMeshReadyStatus(meshName, testNs, metav1.ConditionUnknown, meshv1alpha1.ReasonReconcileError)
+
+			By("restoring the decision entry")
+			util.UpdatePlacementDecision(ctx, k8sClient, testPlacement+"-decision-1", testNs, clusterName)
+
+			expectMeshReady(meshName, testNs)
+			preservedWork, _ := expectControlPlaneNamespace(meshName, testNs, clusterName)
+			Expect(preservedWork.UID).To(Equal(cpNsWork.UID))
+		})
+
 		It("should add finalizer on MultiClusterMesh creation", func() {
 			createPlacementWithDecision(testPlacement, testNs)
 			util.CreateMultiClusterMesh(ctx, k8sClient, meshName, testNs, testPlacement)
