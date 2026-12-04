@@ -250,6 +250,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			if reconcileErr == nil {
 				effectiveClusters, requeueAfter = effectiveMembership(mesh, clusters)
 				reconcileErr = r.doReconcile(ctx, mesh, effectiveClusters)
+				if reconcileErr != nil {
+					klog.Errorf("Encountered an error while reconciling MultiClusterMesh %s/%s: %v", mesh.Namespace, mesh.Name, reconcileErr)
+					mesh.SetReadyCondition(metav1.ConditionFalse, meshv1alpha1.ReasonReconcileError, "%v", reconcileErr)
+				}
 			}
 		}
 
@@ -259,10 +263,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 				return !isMember(effectiveClusters, cs.ClusterName)
 			})
 			reconcileErr = r.determineStatus(ctx, mesh, clusters, placement)
+			if reconcileErr != nil {
+				klog.Errorf("Encountered an error while reconciling MultiClusterMesh %s/%s: %v", mesh.Namespace, mesh.Name, reconcileErr)
+				mesh.SetReadyCondition(metav1.ConditionFalse, meshv1alpha1.ReasonReconcileError, "%v", reconcileErr)
+			}
 		}
 	}
 
-	if reconcileErr != nil {
+	cond := meta.FindStatusCondition(mesh.Status.Conditions, meshv1alpha1.ConditionReady)
+	if reconcileErr != nil && cond.Status != metav1.ConditionFalse {
 		klog.Errorf("Encountered an error while reconciling MultiClusterMesh %s/%s: %v", mesh.Namespace, mesh.Name, reconcileErr)
 		mesh.SetReadyCondition(metav1.ConditionUnknown, meshv1alpha1.ReasonReconcileError, "%v", reconcileErr)
 	}

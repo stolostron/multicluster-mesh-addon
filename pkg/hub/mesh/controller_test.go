@@ -1322,14 +1322,11 @@ func TestEffectiveMembershipNewlyMissing(t *testing.T) {
 
 func newTestScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
-	_ = corev1.AddToScheme(scheme)
 	_ = clusterv1.Install(scheme)
 	_ = clusterv1beta1.Install(scheme)
 	_ = meshv1alpha1.Install(scheme)
 	_ = workv1.Install(scheme)
 	_ = workv1alpha1.Install(scheme)
-	_ = certmanagerv1.AddToScheme(scheme)
-	_ = msav1beta1.AddToScheme(scheme)
 	return scheme
 }
 
