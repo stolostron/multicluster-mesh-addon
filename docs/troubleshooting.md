@@ -158,6 +158,16 @@ Existing control plane namespaces, Certificates, cacerts, ManagedServiceAccounts
 `status.clusterStatus` is cleared until the Placement exists again.
 Create the Placement or fix the reference.
 
+### Mesh shows ReconcileError
+
+The mesh reports `Ready=Unknown` with reason `ReconcileError` when the controller cannot determine the mesh state.
+The condition message carries the underlying cause, and no mesh resources are created, updated, or deleted while it is reported.
+
+Two situations lead here:
+
+- A hub API call failed while resolving the mesh members, for example reading the Placement, listing its PlacementDecision objects, or reading a selected ManagedCluster. The reconcile is retried with backoff; check the controller logs and the hub API server health.
+- The Placement controller is still writing the PlacementDecision objects, so the decision entries do not yet match `status.numberOfSelectedClusters`. Check the Placement status and wait for the distribution to finish; the mesh reconciles again once the counts converge.
+
 ### Mesh shows NoClustersSelected
 
 The Placement exists but the mesh has no members.

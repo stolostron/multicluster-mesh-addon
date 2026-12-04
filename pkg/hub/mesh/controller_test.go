@@ -21,6 +21,8 @@ import (
 	msav1beta1 "open-cluster-management.io/managed-serviceaccount/apis/authentication/v1beta1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	meshv1alpha1 "github.com/stolostron/multicluster-mesh-addon/pkg/apis/mesh/v1alpha1"
 )
@@ -938,6 +940,123 @@ func TestGetClustersFromPlacementAllMissing(t *testing.T) {
 		if clusters[name] != nil {
 			t.Errorf("expected nil object for %s", name)
 		}
+	}
+}
+
+// An API failure while resolving the Placement selection must surface on the Ready condition instead of leaving a stale one behind.
+// The Reconciler has no workApplier, so reaching the apply or cleanup paths panics: these legs must fail before mesh resources are touched.
+func TestReconcilePlacementResolutionErrors(t *testing.T) {
+	failPlacementGet := interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*clusterv1beta1.Placement); ok {
+				return errors.New("etcd connection timeout")
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}
+
+	failDecisionList := interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*clusterv1beta1.PlacementDecisionList); ok {
+				return errors.New("failed to reach kube-apiserver")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}
+
+	failClusterGet := interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*clusterv1.ManagedCluster); ok {
+				return errors.New("etcd disk full")
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}
+
+	tests := []struct {
+		name          string
+		interceptors  interceptor.Funcs
+		expectMessage string
+	}{
+		{
+			name:          "Placement Get fails",
+			interceptors:  failPlacementGet,
+			expectMessage: "failed to get Placement test-placement",
+		},
+		{
+			name:          "PlacementDecision List fails",
+			interceptors:  failDecisionList,
+			expectMessage: "failed to list PlacementDecisions for Placement test-placement",
+		},
+		{
+			name:          "ManagedCluster Get fails",
+			interceptors:  failClusterGet,
+			expectMessage: "failed to get ManagedCluster cluster-a",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			scheme := newTestScheme()
+
+			mesh := &meshv1alpha1.MultiClusterMesh{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       "test-mesh",
+					Namespace:  "default",
+					Generation: 1,
+					Finalizers: []string{FinalizerName},
+				},
+				Spec: meshv1alpha1.MultiClusterMeshSpec{
+					PlacementRef: meshv1alpha1.PlacementReference{Name: "test-placement"},
+				},
+			}
+			mesh.SetReadyCondition(metav1.ConditionTrue, meshv1alpha1.ReasonAllClustersReady, "All clusters are ready")
+			placement := &clusterv1beta1.Placement{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-placement", Namespace: "default"},
+				Status:     clusterv1beta1.PlacementStatus{NumberOfSelectedClusters: 1},
+			}
+
+			staleWork := meshOwnedWork("cluster-gone", "mesh-work-cluster-gone", mesh.Name, mesh.Namespace)
+
+			c := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(mesh, placement, placementDecision("test-placement", "default", "cluster-a"),
+					&clusterv1.ManagedCluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster-a"}}, &staleWork).
+				WithStatusSubresource(&meshv1alpha1.MultiClusterMesh{}).
+				WithInterceptorFuncs(tc.interceptors).
+				Build()
+
+			r := &Reconciler{Client: c, Scheme: scheme}
+			meshKey := types.NamespacedName{Name: mesh.Name, Namespace: mesh.Namespace}
+
+			result, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: meshKey})
+			if err == nil {
+				t.Fatal("expected an error from the failed Placement resolution, got nil")
+			}
+			if result.RequeueAfter != 0 {
+				t.Errorf("expected no requeue, got %v", result.RequeueAfter)
+			}
+
+			updatedMesh := &meshv1alpha1.MultiClusterMesh{}
+			if err := c.Get(ctx, meshKey, updatedMesh); err != nil {
+				t.Fatalf("failed to get the mesh: %v", err)
+			}
+
+			cond := meta.FindStatusCondition(updatedMesh.Status.Conditions, meshv1alpha1.ConditionReady)
+			if cond == nil {
+				t.Fatal("expected the Ready condition to be set")
+			}
+			if cond.Status != metav1.ConditionUnknown {
+				t.Errorf("expected Ready=%s, got %s", metav1.ConditionUnknown, cond.Status)
+			}
+			if cond.Reason != meshv1alpha1.ReasonReconcileError {
+				t.Errorf("expected reason %s, got %s", meshv1alpha1.ReasonReconcileError, cond.Reason)
+			}
+			if !strings.Contains(cond.Message, tc.expectMessage) {
+				t.Errorf("expected the Ready message to contain %q, got %q", tc.expectMessage, cond.Message)
+			}
+		})
 	}
 }
 
