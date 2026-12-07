@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
 
@@ -816,6 +818,23 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 				msa := expectManagedServiceAccount(mesh, clusterName)
 
 				expectMeshOwnedLabels(msa.Labels, meshName, testNs, clusterName)
+				Expect(msa.Spec.Rotation.Validity).To(Equal(metav1.Duration{Duration: 360 * time.Hour}))
+			})
+
+			It("should default validity for a mesh created without security.discovery", func() {
+				// Create via unstructured so security.discovery is absent from the request,
+				// reproducing the kubectl path where the CRD default does not apply.
+				meshUnstructured := &unstructured.Unstructured{}
+				meshUnstructured.SetGroupVersionKind(schema.GroupVersionKind{
+					Group: "mesh.open-cluster-management.io", Version: "v1alpha1", Kind: "MultiClusterMesh",
+				})
+				meshUnstructured.SetName(meshName)
+				meshUnstructured.SetNamespace(testNs)
+				Expect(unstructured.SetNestedField(meshUnstructured.Object, testPlacement, "spec", "placementRef", "name")).To(Succeed())
+				Expect(k8sClient.Create(ctx, meshUnstructured)).To(Succeed())
+
+				mesh := &meshv1alpha1.MultiClusterMesh{ObjectMeta: metav1.ObjectMeta{Name: meshName, Namespace: testNs}}
+				msa := expectManagedServiceAccount(mesh, clusterName)
 				Expect(msa.Spec.Rotation.Validity).To(Equal(metav1.Duration{Duration: 360 * time.Hour}))
 			})
 
