@@ -21,12 +21,12 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       # Checks the status of hyperlinks in .md files
-      - name: Check links in docs
+      - name: Check links in docs and component directories
         uses: tcort/github-action-markdown-link-check@e047c5b37f24ab722bbef1a27b6fab7f96bc4068 # v1.1.3
         with:
           use-verbose-mode: 'yes'
           config-file: ".mdlinkcheck.json"
-          folder-path: "docs"
+          folder-path: "docs, chart, samples, test/integration"
 
       # file-path is resolved relative to folder-path, so root-level Markdown
       # files (including README.md) need their own search root. max-depth: 1
@@ -39,10 +39,35 @@ jobs:
           folder-path: "."
           max-depth: "1"
 
-      - name: Raise an Issue to report broken links
+      # The checker exports MLC_OUTPUT only when markdown-link-check finds dead
+      # links; failed setup steps (checkout, image pull) leave it unset.
+      # Reuse only an issue created by this workflow (exact title and bot author)
+      - name: Find existing broken-link issue
+        id: issue-lookup
         if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "${MLC_OUTPUT:-}" ]; then
+            echo "No dead links reported; skipping issue creation."
+            echo "should-report=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          issue_number=$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search '"Broken link detected by CI" in:title author:app/github-actions' \
+            --json number,title \
+            --limit 100 \
+            --jq '[.[] | select(.title == "Broken link detected by CI")][0].number // empty')
+          echo "should-report=true" >> "$GITHUB_OUTPUT"
+          echo "issue-number=$issue_number" >> "$GITHUB_OUTPUT"
+
+      - name: Raise or update an Issue to report broken links
+        if: ${{ failure() && steps.issue-lookup.outputs.should-report == 'true' }}
         uses: peter-evans/create-issue-from-file@e8ef132d6df98ed982188e460ebb3b5d4ef3a9cd # v5.0.1
         with:
+          issue-number: ${{ steps.issue-lookup.outputs.issue-number }}
           title: Broken link detected by CI
           content-filepath: .github/ISSUE_TEMPLATE/broken-link.md
           labels: area/documentation
