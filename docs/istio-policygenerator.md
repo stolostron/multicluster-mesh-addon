@@ -78,7 +78,7 @@ PolicyGenerator requires all manifest paths to be within the build directory tre
 Set each environment's namespace, Placement, and mesh-name label in its `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the generated policy's metadata.
 
 If multiple meshes share a hub namespace, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh.
-For example, use `policy-istio-basic-mesh` and `binding-istio-basic-mesh`.
+For example, use `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
 Renaming only the policy leaves the meshes sharing the same PlacementBinding.
 Unique policy and binding names only separate hub resources.
 If meshes select the same spoke, additional Istio configuration is required as described in [Step 8 of the user guide](user-guide.md#step-8-configure-istio).

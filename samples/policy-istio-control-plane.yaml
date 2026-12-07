@@ -4,13 +4,15 @@
 # This sample configures sidecar mode only. For ambient mode, see
 # docs/user-guide.md#customize-istio.
 #
+# The sample uses the mesh and Placement names from the user guide:
+#   - sample-mesh: the MultiClusterMesh created in Step 6 (also the CA trust domain)
+#   - mesh-placement: the Placement created in Step 4
+# Edit the mesh name, trust domain, and Placement reference if yours differ.
+#
 # Before applying:
-#   1. Replace <MESH_NAME> with your mesh name.
-#   2. Replace <PLACEMENT_NAME> with your mesh's Placement name
-#      (spec.placementRef.name on the MultiClusterMesh).
-#   3. The addon must have created the MultiClusterMesh and populated
+#   1. The addon must have created the MultiClusterMesh and populated
 #      status.controlPlaneNamespace.
-#   4. governance-policy-framework and config-policy-controller must be enabled
+#   2. governance-policy-framework and config-policy-controller must be enabled
 #      on the managed clusters. See docs/operator-installation.md for setup.
 #
 # Apply on the hub:
@@ -21,7 +23,6 @@
 #
 # The hub template variables are resolved per cluster at propagation time:
 #   - controlPlaneNamespace: read from the MultiClusterMesh status in the policy namespace
-#   - meshName, trustDomain: literals supplied below (the trust domain is the mesh name)
 #   - ManagedClusterName: built-in, resolves to the cluster name
 #   - topology.istio.io/network label: falls back to the cluster name
 #
@@ -37,7 +38,7 @@
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
-  name: policy-istio-<MESH_NAME>
+  name: policy-istio
 spec:
   remediationAction: enforce
   disabled: false
@@ -46,7 +47,7 @@ spec:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: istio-cp-<MESH_NAME>
+          name: istio-cp
         spec:
           remediationAction: enforce
           severity: medium
@@ -59,12 +60,17 @@ spec:
                 metadata:
                   name: default
                 spec:
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "<MESH_NAME>").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "sample-mesh").status.controlPlaneNamespace hub}}'
                   values:
                     meshConfig:
-                      trustDomain: '<MESH_NAME>'
+                      trustDomain: 'sample-mesh'
+                      # DNS capture lets sidecars resolve services that exist only in remote clusters
+                      defaultConfig:
+                        proxyMetadata:
+                          ISTIO_META_DNS_CAPTURE: "true"
+                          ISTIO_META_DNS_AUTO_ALLOCATE: "true"
                     global:
-                      meshID: '<MESH_NAME>'
+                      meshID: 'sample-mesh'
                       multiCluster:
                         clusterName: '{{hub .ManagedClusterName hub}}'
                       network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
@@ -72,7 +78,7 @@ spec:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: istio-gw-<MESH_NAME>
+          name: istio-gw
         spec:
           remediationAction: enforce
           severity: medium
@@ -84,7 +90,7 @@ spec:
                 kind: Gateway
                 metadata:
                   name: eastwestgateway
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "<MESH_NAME>").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "sample-mesh").status.controlPlaneNamespace hub}}'
                   labels:
                     topology.istio.io/network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
                 spec:
@@ -100,12 +106,12 @@ spec:
 apiVersion: policy.open-cluster-management.io/v1
 kind: PlacementBinding
 metadata:
-  name: binding-istio-<MESH_NAME>
+  name: binding-istio
 placementRef:
   apiGroup: cluster.open-cluster-management.io
   kind: Placement
-  name: <PLACEMENT_NAME>
+  name: mesh-placement
 subjects:
   - apiGroup: policy.open-cluster-management.io
     kind: Policy
-    name: policy-istio-<MESH_NAME>
+    name: policy-istio

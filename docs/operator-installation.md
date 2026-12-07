@@ -18,7 +18,7 @@ Before applying an OperatorPolicy, set up the governance framework on the hub an
 
 ### Install Gateway API CRDs
 
-The east-west gateway samples use [Gateway API] in all three configuration paths: ACM policies, PolicyGenerator, and manual installation. Your clusters may already provide these CRDs. If compatible CRDs are already present, no separate installation is needed.
+The east-west gateway samples use [Gateway API] in the ACM policy and PolicyGenerator configuration paths. Your clusters may already provide these CRDs. If compatible CRDs are already present, no separate installation is needed.
 
 The following example checks each spoke and installs the CRDs only when they are absent. Use a Gateway API version supported by your Istio/operator release. Replace the example context names with those from your kubeconfig:
 

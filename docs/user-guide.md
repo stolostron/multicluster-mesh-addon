@@ -78,9 +78,9 @@ Placements only consider clusters from [ManagedClusterSets][clusterset] that are
 
 1. **ClusterSet membership** - each cluster must belong to a ClusterSet (via the `cluster.open-cluster-management.io/clusterset` label).
 2. **ManagedClusterSetBinding** - the ClusterSet must be bound to the mesh namespace.
-3. **Placement** - selects from the bound ClusterSets using predicates.
+3. **Placement** - selects which clusters join the mesh from the bound ClusterSets.
 
-### Create and bind a ClusterSet
+### Create a ClusterSet
 
 Create a dedicated [ManagedClusterSet] for the mesh and assign your clusters to it:
 
@@ -96,50 +96,20 @@ kubectl label managedcluster cluster1 cluster.open-cluster-management.io/cluster
 kubectl label managedcluster cluster2 cluster.open-cluster-management.io/clusterset=mesh-clusters
 ```
 
-Then bind the ClusterSet to the mesh namespace (the binding name must match the ClusterSet name):
-
-```bash
-kubectl apply -n mesh-system -f - <<EOF
-apiVersion: cluster.open-cluster-management.io/v1beta2
-kind: ManagedClusterSetBinding
-metadata:
-  name: mesh-clusters
-spec:
-  clusterSet: mesh-clusters
-EOF
-```
-
-> **Tip:** For quick testing on ACM, you can bind the `global` ClusterSet instead - it automatically includes
+> **Tip:** For quick testing on ACM, you can bind the `global` ClusterSet instead (edit the ClusterSet name in the sample below) - it automatically includes
 > all managed clusters and doesn't require labeling. For production, use a dedicated ClusterSet to limit
 > which clusters the Placement can select.
 
 ### Create the Placement
 
 The Placement must be in the same namespace as the `MultiClusterMesh` resource.
+Apply [samples/mesh-placement.yaml](../samples/mesh-placement.yaml), which binds the ClusterSet to the mesh namespace and creates a Placement that selects all clusters from it:
 
 ```bash
-kubectl apply -n mesh-system -f - <<EOF
-apiVersion: cluster.open-cluster-management.io/v1beta1
-kind: Placement
-metadata:
-  name: mesh-placement
-spec:
-  predicates:
-    - requiredClusterSelector:
-        labelSelector:
-          matchLabels:
-            mesh-role: member
-EOF
+kubectl apply -n mesh-system -f samples/mesh-placement.yaml
 ```
 
-Label your clusters to match the Placement's selector:
-
-```bash
-kubectl label managedcluster cluster1 mesh-role=member
-kubectl label managedcluster cluster2 mesh-role=member
-```
-
-> **Note:** To select all the clusters from a specific clusterSet, you can specify spec.clusterSets and remove spec.predicates.
+> **Note:** The ManagedClusterSetBinding name must match the ClusterSet name. For more granular control, add a `predicates` selector with `requiredClusterSelector` instead of (or in addition to) `clusterSets`, and label the ManagedClusters to match. This is useful when the ClusterSet contains clusters that should not join the mesh, for example a shared or `global` ClusterSet.
 
 Verify the Placement selected your clusters:
 
@@ -167,25 +137,11 @@ Follow [Install the Service Mesh Operator](operator-installation.md) to set up t
 
 ## Step 6: Create a MultiClusterMesh
 
-See [samples/complete.yaml](../samples/complete.yaml) for a fully annotated example. The following creates `basic-mesh` with an explicit discovery duration, avoiding the current [nested-defaulting limitation](api-reference.md#discovery-defaulting) in YAML that omits `security.discovery`.
+Apply [samples/basic.yaml](../samples/basic.yaml), which creates `sample-mesh`.
+See [samples/complete.yaml](../samples/complete.yaml) for a fully annotated example.
 
 ```bash
-kubectl apply -n mesh-system -f - <<EOF
-apiVersion: mesh.open-cluster-management.io/v1alpha1
-kind: MultiClusterMesh
-metadata:
-  name: basic-mesh
-spec:
-  placementRef:
-    name: mesh-placement
-  security:
-    trust:
-      certManager:
-        issuerRef:
-          name: mesh-root-ca
-    discovery:
-      tokenValidity: 360h
-EOF
+kubectl apply -n mesh-system -f samples/basic.yaml
 ```
 
 Update `spec.placementRef.name` to match your Placement name.
@@ -196,7 +152,7 @@ See the [API reference](api-reference.md) for all available fields.
 Check mesh status:
 
 ```bash
-kubectl wait --for=condition=Ready=True multiclustermesh/basic-mesh \
+kubectl wait --for=condition=Ready=True multiclustermesh/sample-mesh \
   -n mesh-system --timeout=15m
 kubectl get multiclustermesh -n mesh-system -o yaml
 ```
@@ -213,7 +169,7 @@ The addon creates the control plane namespace, distributes trust, and handles en
 Both OSSM 3.x and upstream Sail use the `sailoperator.io` API group.
 See the [Sail operator multicluster docs][sail-multicluster] for the full procedure.
 
-The recommended approach uses ACM policies to configure all clusters from the hub. No direct spoke access is needed to apply the policies. The policy samples read the control plane namespace from the MultiClusterMesh status using the `lookup` hub template function.
+The recommended approach uses ACM policies to configure all clusters from the hub. No direct spoke access is needed to apply the policies, which read the control plane namespace from the MultiClusterMesh status using the `lookup` hub template function.
 
 The samples configure sidecar mode only. For ambient mode, see [Customize Istio](#customize-istio).
 
@@ -224,22 +180,20 @@ The samples configure sidecar mode only. For ambient mode, see [Customize Istio]
 For OpenShift or ambient mode, install IstioCNI. IstioCNI is a cluster-level prerequisite (like the operator), not a per-mesh resource. Apply it once with a Placement covering all clusters that need CNI, typically the same Placement used for the operator:
 
 ```bash
-sed 's/<CNI_PLACEMENT_NAME>/mesh-placement/g' samples/policy-istiocni.yaml \
-  | kubectl apply -n mesh-system -f -
+kubectl apply -n mesh-system -f samples/policy-istiocni.yaml
 ```
 
 The CNI policy checks that `IstioCNI/default` reports `Ready=True`, in addition to creating the namespace and IstioCNI resource.
 
-Apply the control plane policy. Replace the placeholders with your values before applying:
+Apply the control plane policy:
 
 ```bash
-sed -e 's/<MESH_NAME>/basic-mesh/g' \
-  -e 's/<PLACEMENT_NAME>/mesh-placement/g' \
-  samples/policy-istio-control-plane.yaml \
-  | kubectl apply -n mesh-system -f -
+kubectl apply -n mesh-system -f samples/policy-istio-control-plane.yaml
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
-  policy/policy-istio-basic-mesh -n mesh-system --timeout=15m
+  policy/policy-istio -n mesh-system --timeout=15m
 ```
+
+> **Note:** The policy samples use the `sample-mesh` mesh and `mesh-placement` Placement names from [Step 4](#step-4-create-a-placement) and [Step 6](#step-6-create-a-multiclustermesh). If your mesh or Placement has a different name, edit the mesh name, trust domain, and Placement reference in the samples before applying.
 
 Verify per-cluster compliance:
 
@@ -247,7 +201,7 @@ Verify per-cluster compliance:
 for CLUSTER_NAME in cluster1 cluster2; do
   kubectl wait \
     --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_NAME}\")].compliant}=Compliant" \
-    policy/policy-istio-basic-mesh -n mesh-system --timeout=15m || break
+    policy/policy-istio -n mesh-system --timeout=15m || break
 done
 ```
 
@@ -265,7 +219,7 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 Policy compliance confirms the desired resources are present. Before using the mesh, verify runtime readiness on each spoke. These checks require spoke access; replace the example kubeconfig context names below.
 
 ```bash
-CP_NAMESPACE="$(kubectl get multiclustermesh basic-mesh -n mesh-system -o jsonpath='{.status.controlPlaneNamespace}')"
+CP_NAMESPACE="$(kubectl get multiclustermesh sample-mesh -n mesh-system -o jsonpath='{.status.controlPlaneNamespace}')"
 CLUSTER_CONTEXTS=("context-for-cluster1" "context-for-cluster2")
 
 if [[ -n "$CP_NAMESPACE" ]]; then
@@ -284,12 +238,11 @@ else
 fi
 ```
 
-For direct spoke-cluster access without ACM policies, see [Configure Istio (Manual)](istio-manual.md).
 For GitOps workflows with Kustomize, see [Configure Istio with PolicyGenerator](istio-policygenerator.md).
 
 ### Customize Istio
 
-The manual, ACM policy, and PolicyGenerator samples use the default sidecar profile and do not deploy ztunnel.
+The policy samples use the default sidecar profile and do not deploy ztunnel.
 Ambient mode requires `spec.profile: ambient` on the Istio and IstioCNI resources, a ZTunnel deployment, and additional multicluster gateway configuration.
 See the [Sail operator ambient multicluster guide][sail-ambient-multicluster] for the full configuration.
 
@@ -300,10 +253,9 @@ Use the sample for your configuration path:
 | Configuration path | File to edit |
 |---|---|
 | ACM policies | The Istio `objectDefinition` in [samples/policy-istio-control-plane.yaml](../samples/policy-istio-control-plane.yaml) |
-| Manual | [samples/istio/istio.yaml](../samples/istio/istio.yaml) |
 | PolicyGenerator | [samples/policygenerator/istio-manifests/istio.yaml](../samples/policygenerator/istio-manifests/istio.yaml) |
 
-Make these changes before applying the policy, substituting variables in the manual samples, or building with PolicyGenerator.
+Make these changes before applying the policy or building with PolicyGenerator.
 
 ### Next Steps
 
@@ -318,24 +270,13 @@ If you used PolicyGenerator, follow its [cleanup instructions](istio-policygener
 First remove the Istio configuration. If you used the policy-based approach from Step 8, delete the policy and its binding on the hub:
 
 ```bash
-kubectl delete policy policy-istio-basic-mesh -n mesh-system
-kubectl delete placementbinding binding-istio-basic-mesh -n mesh-system
+kubectl delete policy policy-istio -n mesh-system
+kubectl delete placementbinding binding-istio -n mesh-system
 ```
 
 The sample policies set `pruneObjectBehavior: DeleteIfCreated`, so deleting them also removes the Istio CR and east-west gateway they created on the spokes. Pruning is asynchronous and only covers objects the policy created.
 
 > **Note:** The IstioCNI policy from Step 8 is shared across meshes on the selected clusters. Delete it only when no remaining mesh needs CNI on those clusters. Deleting it removes the `IstioCNI` CR and the `istio-cni` namespace it created, affecting all meshes that use them.
-
-If you used the [manual approach](istio-manual.md), delete the Istio CR on each spoke directly.
-Replace the example context names below with the spoke kubeconfig contexts used during installation. They can differ from the ManagedCluster names.
-
-```bash
-CLUSTER_CONTEXTS=("context-for-cluster1" "context-for-cluster2")
-
-for CONTEXT in "${CLUSTER_CONTEXTS[@]}"; do
-  kubectl --context "$CONTEXT" delete istio.sailoperator.io default --ignore-not-found
-done
-```
 
 Deleting the `MultiClusterMesh` requests deletion of its ManifestWorks and ManagedServiceAccounts. Kubernetes garbage collection removes its owned Certificates and ManifestWorkReplicaSet; OCM applies the resulting spoke cleanup asynchronously. The addon does not delete the external operator, OperatorPolicies, Placements, bindings, issuers, or cluster-scoped Istio/IstioCNI custom resources.
 

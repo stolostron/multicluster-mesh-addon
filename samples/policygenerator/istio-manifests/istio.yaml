@@ -16,6 +16,11 @@ spec:
   values:
     meshConfig:
       trustDomain: '{{hub (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}'
+      # DNS capture lets sidecars resolve services that exist only in remote clusters
+      defaultConfig:
+        proxyMetadata:
+          ISTIO_META_DNS_CAPTURE: "true"
+          ISTIO_META_DNS_AUTO_ALLOCATE: "true"
     global:
       meshID: '{{hub (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}'
       multiCluster:

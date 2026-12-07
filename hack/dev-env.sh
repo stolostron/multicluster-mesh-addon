@@ -298,14 +298,14 @@ join_clusters() {
 create_clusterset() {
     require_clusters "${HUB}" "${SPOKE_CLUSTERS[@]}"
 
-    if on "${HUB}" kubectl get managedclusterset mesh-cluster-set &>/dev/null; then
-        log "ManagedClusterSet mesh-cluster-set already exists, skipping creation"
+    if on "${HUB}" kubectl get managedclusterset mesh-clusters &>/dev/null; then
+        log "ManagedClusterSet mesh-clusters already exists, skipping creation"
         return
     fi
 
-    log "Creating ManagedClusterSet: mesh-cluster-set"
-    on "${HUB}" "${CLUSTERADM}" create clusterset mesh-cluster-set
-    on "${HUB}" "${CLUSTERADM}" clusterset set mesh-cluster-set --clusters "$(join_by_comma "${SPOKE_CLUSTERS[@]}")"
+    log "Creating ManagedClusterSet: mesh-clusters"
+    on "${HUB}" "${CLUSTERADM}" create clusterset mesh-clusters
+    on "${HUB}" "${CLUSTERADM}" clusterset set mesh-clusters --clusters "$(join_by_comma "${SPOKE_CLUSTERS[@]}")"
 
     log "OCM topology ready"
     on "${HUB}" kubectl get managedclusters
@@ -344,7 +344,7 @@ install_managed_serviceaccount() {
 
 MESH_NAMESPACE="mesh-system"
 MESH_PLACEMENT_NAME="mesh-placement"
-CLUSTER_SET_NAME="mesh-cluster-set"
+CLUSTER_SET_NAME="mesh-clusters"
 
 install_governance_policy_framework() {
     require_clusters "${HUB}" "${SPOKE_CLUSTERS[@]}"

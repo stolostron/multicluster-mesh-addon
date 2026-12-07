@@ -1,0 +1,30 @@
+# Binds the mesh-clusters ManagedClusterSet to the apply namespace and creates
+# the mesh-placement Placement that selects the mesh members.
+# The MultiClusterMesh references this Placement via spec.placementRef.name.
+#
+# Requires the mesh-clusters ManagedClusterSet with member clusters labeled
+# cluster.open-cluster-management.io/clusterset=mesh-clusters
+# (see Step 4 of the user guide).
+#
+# Apply on the hub in the mesh namespace (for example mesh-system).
+# The ManagedClusterSetBinding name must match the ClusterSet name.
+#
+# For more granular control, add a predicates selector with
+# requiredClusterSelector instead of (or in addition to) clusterSets, and label
+# the ManagedClusters to match. This is useful when the ClusterSet contains
+# clusters that should not join the mesh, for example a shared or global
+# ClusterSet.
+apiVersion: cluster.open-cluster-management.io/v1beta2
+kind: ManagedClusterSetBinding
+metadata:
+  name: mesh-clusters
+spec:
+  clusterSet: mesh-clusters
+---
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: mesh-placement
+spec:
+  clusterSets:
+    - mesh-clusters
