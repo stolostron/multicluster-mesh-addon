@@ -167,7 +167,7 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 			waitForPolicyCompliant(ctx, "policy-istiocni", meshNS)
 
 			Step("Waiting for the Istio control plane policy to become Compliant")
-			waitForPolicyCompliant(ctx, "policy-istio", meshNS)
+			waitForPolicyCompliant(ctx, "policy-istio-sample-mesh", meshNS)
 
 			for cluster, spokeClient := range spokeClients {
 				Step("Waiting for istiod to be ready on %s", cluster)

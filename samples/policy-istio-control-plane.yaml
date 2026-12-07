@@ -7,7 +7,8 @@
 # The sample uses the mesh and Placement names from the user guide:
 #   - sample-mesh: the MultiClusterMesh created in Step 6 (also the CA trust domain)
 #   - mesh-placement: the Placement created in Step 4
-# Edit the mesh name, trust domain, and Placement reference if yours differ.
+# Edit the mesh name, trust domain, Placement reference, and the Policy and
+# PlacementBinding names if yours differ.
 #
 # Before applying:
 #   1. The addon must have created the MultiClusterMesh and populated
@@ -31,6 +32,11 @@
 # distinct Istio resource names plus revision, injection, discovery-selector,
 # and gateway ownership configuration.
 #
+# If multiple meshes share a hub namespace, rename the Policy and
+# PlacementBinding per mesh (for example policy-istio-<mesh-name> and
+# binding-istio-<mesh-name>) so the hub resources do not collide, and keep
+# the PlacementBinding subject pointing at the renamed Policy.
+#
 # This is a minimal template. Add fields under spec.values in the Istio
 # objectDefinition to match your mesh requirements (e.g. meshConfig.discoverySelectors,
 # pilot settings, proxy resource limits). See the Sail operator API reference
@@ -38,7 +44,7 @@
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
-  name: policy-istio
+  name: policy-istio-sample-mesh
 spec:
   remediationAction: enforce
   disabled: false
@@ -106,7 +112,7 @@ spec:
 apiVersion: policy.open-cluster-management.io/v1
 kind: PlacementBinding
 metadata:
-  name: binding-istio
+  name: binding-istio-sample-mesh
 placementRef:
   apiGroup: cluster.open-cluster-management.io
   kind: Placement
@@ -114,4 +120,4 @@ placementRef:
 subjects:
   - apiGroup: policy.open-cluster-management.io
     kind: Policy
-    name: policy-istio
+    name: policy-istio-sample-mesh

@@ -190,10 +190,10 @@ Apply the control plane policy:
 ```bash
 kubectl apply -n mesh-system -f samples/policy-istio-control-plane.yaml
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
-  policy/policy-istio -n mesh-system --timeout=15m
+  policy/policy-istio-sample-mesh -n mesh-system --timeout=15m
 ```
 
-> **Note:** The policy samples use the `sample-mesh` mesh and `mesh-placement` Placement names from [Step 4](#step-4-create-a-placement) and [Step 6](#step-6-create-a-multiclustermesh). If your mesh or Placement has a different name, edit the mesh name, trust domain, and Placement reference in the samples before applying.
+> **Note:** The policy samples use the `sample-mesh` mesh and `mesh-placement` Placement names from [Step 4](#step-4-create-a-placement) and [Step 6](#step-6-create-a-multiclustermesh). If your mesh or Placement has a different name, edit the mesh name, trust domain, Placement reference, and Policy and PlacementBinding names in the samples before applying.
 
 Verify per-cluster compliance:
 
@@ -201,7 +201,7 @@ Verify per-cluster compliance:
 for CLUSTER_NAME in cluster1 cluster2; do
   kubectl wait \
     --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_NAME}\")].compliant}=Compliant" \
-    policy/policy-istio -n mesh-system --timeout=15m || break
+    policy/policy-istio-sample-mesh -n mesh-system --timeout=15m || break
 done
 ```
 
@@ -270,8 +270,8 @@ If you used PolicyGenerator, follow its [cleanup instructions](istio-policygener
 First remove the Istio configuration. If you used the policy-based approach from Step 8, delete the policy and its binding on the hub:
 
 ```bash
-kubectl delete policy policy-istio -n mesh-system
-kubectl delete placementbinding binding-istio -n mesh-system
+kubectl delete policy policy-istio-sample-mesh -n mesh-system
+kubectl delete placementbinding binding-istio-sample-mesh -n mesh-system
 ```
 
 The sample policies set `pruneObjectBehavior: DeleteIfCreated`, so deleting them also removes the Istio CR and east-west gateway they created on the spokes. Pruning is asynchronous and only covers objects the policy created.

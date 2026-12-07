@@ -47,7 +47,7 @@ Pre-built ACM policies that configure the Istio control plane on managed cluster
 | [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Istio CR + east-west Gateway (hub templates resolve per-cluster values) |
 | [policy-istiocni.yaml](policy-istiocni.yaml) | IstioCNI namespace + CR + readiness check (cluster-level prerequisite for OpenShift and ambient; apply once, not per mesh) |
 
-The samples use the `sample-mesh` mesh and `mesh-placement` Placement names from the user guide. If your mesh or Placement has a different name, edit the mesh name, trust domain, and Placement reference in the samples before applying:
+The samples use the `sample-mesh` mesh and `mesh-placement` Placement names from the user guide. If your mesh or Placement has a different name, edit the mesh name, trust domain, Placement reference, and Policy and PlacementBinding names in the samples before applying:
 
 ```bash
 kubectl apply -n mesh-system -f samples/policy-istio-control-plane.yaml
