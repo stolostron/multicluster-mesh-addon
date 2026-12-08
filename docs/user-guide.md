@@ -193,7 +193,7 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
   policy/policy-istio-sample-mesh -n mesh-system --timeout=15m
 ```
 
-> **Note:** The policy samples use the `sample-mesh` mesh and `mesh-placement` Placement names from [Step 4](#step-4-create-a-placement) and [Step 6](#step-6-create-a-multiclustermesh). If your mesh or Placement has a different name, edit the mesh name, trust domain, Placement reference, and Policy and PlacementBinding names in the samples before applying.
+> **Note:** The policy samples use the `sample-mesh` mesh and `mesh-placement` Placement names from [Step 4](#step-4-create-a-placement) and [Step 6](#step-6-create-a-multiclustermesh). If your mesh or Placement has a different name, edit the mesh name, trust domain, Placement reference, and Policy and PlacementBinding names in the samples before applying. The `kubectl wait` commands in this step and the cleanup commands in [Step 9](#step-9-cleanup) also assume the sample Policy and PlacementBinding names, so substitute your names there as well.
 
 Verify per-cluster compliance:
 
