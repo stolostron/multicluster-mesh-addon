@@ -19,7 +19,7 @@ API group: `mesh.open-cluster-management.io/v1alpha1`
 | `spec.security.trust.certManager.issuerRef.kind` | No | `Issuer` | `Issuer` or `ClusterIssuer` |
 | `spec.security.discovery.tokenValidity` | No | `360h` | ManagedServiceAccount token lifetime (minimum: `10m`) |
 
-> **Note:** The API server applies the `360h` default only when `security.discovery` is present in the submitted object, so YAML that omits it creates the mesh with the field unset. The addon applies the same default itself when the field is unset.
+> **Note:** When `spec.security.discovery.tokenValidity` is unset, including when the `security.discovery` block is omitted entirely, the controller uses `360h` for ManagedServiceAccount tokens.
 
 ### Status Fields
 
