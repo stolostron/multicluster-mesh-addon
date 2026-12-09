@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
 
@@ -821,24 +820,7 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 				Expect(msa.Spec.Rotation.Validity).To(Equal(metav1.Duration{Duration: 360 * time.Hour}))
 			})
 
-			It("should default validity for a mesh created without security.discovery", func() {
-				// Create via unstructured so security.discovery is absent from the request,
-				// reproducing the kubectl path where the CRD default does not apply.
-				meshUnstructured := &unstructured.Unstructured{}
-				meshUnstructured.SetGroupVersionKind(schema.GroupVersionKind{
-					Group: "mesh.open-cluster-management.io", Version: "v1alpha1", Kind: "MultiClusterMesh",
-				})
-				meshUnstructured.SetName(meshName)
-				meshUnstructured.SetNamespace(testNs)
-				Expect(unstructured.SetNestedField(meshUnstructured.Object, testPlacement, "spec", "placementRef", "name")).To(Succeed())
-				Expect(k8sClient.Create(ctx, meshUnstructured)).To(Succeed())
-
-				mesh := &meshv1alpha1.MultiClusterMesh{ObjectMeta: metav1.ObjectMeta{Name: meshName, Namespace: testNs}}
-				msa := expectManagedServiceAccount(mesh, clusterName)
-				Expect(msa.Spec.Rotation.Validity).To(Equal(metav1.Duration{Duration: 360 * time.Hour}))
-			})
-
-			It("should create ManagedServiceAccount with custom TokenValidity when specified", func() {
+			It("should sync ManagedServiceAccount validity with the mesh spec and default it when security is removed", func() {
 				mesh := util.CreateMultiClusterMesh(ctx, k8sClient, meshName, testNs, testPlacement, meshv1alpha1.MultiClusterMeshSpec{
 					Security: meshv1alpha1.SecurityConfig{
 						Discovery: meshv1alpha1.DiscoveryConfig{
@@ -846,9 +828,29 @@ var _ = Describe("MultiClusterMesh Controller", func() {
 						},
 					},
 				})
-
 				msa := expectManagedServiceAccount(mesh, clusterName)
 				Expect(msa.Spec.Rotation.Validity).To(Equal(metav1.Duration{Duration: 15 * time.Minute}))
+
+				By("removing spec.security")
+				// Remove spec.security via unstructured so security.discovery is absent from the
+				// request and the CRD default does not apply. The finalizer already exists, so no
+				// write-back materializes the default before the controller reads the mesh.
+				meshUnstructured := &unstructured.Unstructured{}
+				meshUnstructured.SetGroupVersionKind(meshv1alpha1.GroupVersion.WithKind("MultiClusterMesh"))
+				Eventually(func(g Gomega) {
+					g.Expect(k8sClient.Get(ctx, key.Of(meshName, testNs), meshUnstructured)).To(Succeed())
+					unstructured.RemoveNestedField(meshUnstructured.Object, "spec", "security")
+					g.Expect(k8sClient.Update(ctx, meshUnstructured)).To(Succeed())
+				}).Should(Succeed())
+
+				updated := &meshv1alpha1.MultiClusterMesh{}
+				Expect(k8sClient.Get(ctx, key.Of(meshName, testNs), updated)).To(Succeed())
+				Expect(updated.Spec.Security.Discovery.TokenValidity).To(BeNil())
+
+				Eventually(func(g Gomega) {
+					g.Expect(getManagedServiceAccount(g, mesh, clusterName).Spec.Rotation.Validity).
+						To(Equal(metav1.Duration{Duration: 360 * time.Hour}))
+				}).Should(Succeed())
 			})
 
 			It("should create ManagedServiceAccount for newly added cluster", func() {

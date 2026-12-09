@@ -76,13 +76,7 @@ func IstioReaderManifestWorkName(mesh *meshv1alpha1.MultiClusterMesh) string {
 // defaultTokenValidity mirrors the +kubebuilder:default marker on DiscoveryConfig.TokenValidity.
 const defaultTokenValidity = 360 * time.Hour
 
-// discoveryTokenValidity returns the mesh's configured token validity, defaulting
-// to defaultTokenValidity when unset. The API server applies the CRD default only
-// when security.discovery is present in the submitted object, so YAML that omits
-// it creates the mesh with the field unset. The previous unconditional
-// dereference only avoided a nil panic because the finalizer update's write-back
-// happened to materialize the default before any cluster work, so guard here
-// explicitly instead of depending on that ordering.
+// discoveryTokenValidity defaults to defaultTokenValidity when unset; the CRD default applies only when security.discovery is present.
 func discoveryTokenValidity(mesh *meshv1alpha1.MultiClusterMesh) metav1.Duration {
 	if validity := mesh.Spec.Security.Discovery.TokenValidity; validity != nil {
 		return *validity
