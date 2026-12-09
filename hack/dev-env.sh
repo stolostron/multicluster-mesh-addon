@@ -343,8 +343,6 @@ install_managed_serviceaccount() {
 }
 
 MESH_NAMESPACE="mesh-system"
-MESH_PLACEMENT_NAME="mesh-placement"
-CLUSTER_SET_NAME="mesh-clusters"
 
 install_governance_policy_framework() {
     require_clusters "${HUB}" "${SPOKE_CLUSTERS[@]}"
@@ -449,28 +447,9 @@ install_operator() {
         on "${HUB}" kubectl create namespace "${MESH_NAMESPACE}"
     fi
 
-    log "Binding ManagedClusterSet ${CLUSTER_SET_NAME} to ${MESH_NAMESPACE}"
-    cat <<EOF | on "${HUB}" kubectl apply -f -
-apiVersion: cluster.open-cluster-management.io/v1beta2
-kind: ManagedClusterSetBinding
-metadata:
-  name: ${CLUSTER_SET_NAME}
-  namespace: ${MESH_NAMESPACE}
-spec:
-  clusterSet: ${CLUSTER_SET_NAME}
-EOF
-
-    log "Creating Placement ${MESH_PLACEMENT_NAME} for operator install"
-    cat <<EOF | on "${HUB}" kubectl apply -f -
-apiVersion: cluster.open-cluster-management.io/v1beta1
-kind: Placement
-metadata:
-  name: ${MESH_PLACEMENT_NAME}
-  namespace: ${MESH_NAMESPACE}
-spec:
-  clusterSets:
-    - ${CLUSTER_SET_NAME}
-EOF
+    log "Applying ManagedClusterSetBinding and Placement to ${MESH_NAMESPACE}"
+    on "${HUB}" kubectl apply -n "${MESH_NAMESPACE}" \
+        -f "${SCRIPT_DIR}/samples/mesh-placement.yaml"
 
     if on "${HUB}" kubectl get policy "${policy_name}" -n "${MESH_NAMESPACE}" &>/dev/null; then
         local state
