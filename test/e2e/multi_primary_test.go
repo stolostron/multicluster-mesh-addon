@@ -251,6 +251,9 @@ var (
 	}
 )
 
+// waitForPolicyCompliant waits until the policy reports Compliant in aggregate and on
+// every spoke cluster. The aggregate status can be Compliant while a spoke has not
+// reported yet, so the per-cluster check is what actually gates on every cluster.
 func waitForPolicyCompliant(ctx context.Context, name, namespace string) {
 	policyGVK := schema.GroupVersionKind{
 		Group: "policy.open-cluster-management.io", Version: "v1", Kind: "Policy",
@@ -263,8 +266,29 @@ func waitForPolicyCompliant(ctx context.Context, name, namespace string) {
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(found).To(BeTrue(), "policy %s/%s has no compliance status yet", namespace, name)
 		g.Expect(compliant).To(Equal("Compliant"))
+
+		statuses, found, err := unstructured.NestedSlice(policy.Object, "status", "status")
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(found).To(BeTrue(), "policy %s/%s has no per-cluster status yet", namespace, name)
+		states := map[string]string{}
+		for _, status := range statuses {
+			entry, ok := status.(map[string]any)
+			if !ok {
+				continue
+			}
+			cluster, _, _ := unstructured.NestedString(entry, "clustername")
+			state, _, _ := unstructured.NestedString(entry, "compliant")
+			if cluster != "" {
+				states[cluster] = state
+			}
+		}
+		for cluster := range spokeClients {
+			g.Expect(states).To(HaveKeyWithValue(cluster, "Compliant"),
+				"policy %s/%s is not Compliant on %s; per-cluster compliance: %v",
+				namespace, name, cluster, states)
+		}
 	}).WithTimeout(5 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
-	Success("Policy %s/%s is Compliant", namespace, name)
+	Success("Policy %s/%s is Compliant on all clusters", namespace, name)
 }
 
 // waitForPrunedResource waits until a cluster-scoped resource is gone from every spoke.
