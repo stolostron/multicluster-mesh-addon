@@ -5,9 +5,13 @@
 # docs/user-guide.md#customize-istio.
 #
 # The sample uses the mesh and Placement names from the user guide:
-#   - sample-mesh: the MultiClusterMesh created in Step 6 (also the CA trust domain)
+#   - sample-mesh: the MultiClusterMesh created in Step 6 (also the CA trust
+#     domain), set with the mesh.open-cluster-management.io/mesh-name label on
+#     the Policy. Hub templates resolve the label to look up the
+#     MultiClusterMesh for the control plane namespace and to set the Istio
+#     trust domain and mesh ID, so the mesh name is defined in a single place.
 #   - mesh-placement: the Placement created in Step 4
-# Edit the mesh name, trust domain, Placement reference, and the Policy and
+# Edit the label value, Placement reference, and the Policy and
 # PlacementBinding names if yours differ.
 #
 # Before applying:
@@ -23,6 +27,8 @@
 # propagator restricts hub template lookups to the policy namespace by default.
 #
 # The hub template variables are resolved per cluster at propagation time:
+#   - mesh name: read from the mesh.open-cluster-management.io/mesh-name label
+#     on the Policy; used for the MultiClusterMesh lookup, trust domain, and mesh ID
 #   - controlPlaneNamespace: read from the MultiClusterMesh status in the policy namespace
 #   - ManagedClusterName: built-in, resolves to the cluster name
 #   - topology.istio.io/network label: falls back to the cluster name
@@ -37,6 +43,13 @@
 # binding-istio-<mesh-name>) so the hub resources do not collide, and keep
 # the PlacementBinding subject pointing at the renamed Policy.
 #
+# The rendered ConfigurationPolicy names must be unique on each spoke, even
+# across hub namespaces: two root Policies in different hub namespaces can
+# share a name and target the same spoke, and their templates would then
+# collide in the spoke's cluster namespace. The template names below are
+# derived from the Policy name, so every mesh that selects the same spoke
+# needs a unique Policy name.
+#
 # This is a minimal template. Add fields under spec.values in the Istio
 # objectDefinition to match your mesh requirements (e.g. meshConfig.discoverySelectors,
 # pilot settings, proxy resource limits). See the Sail operator API reference
@@ -45,6 +58,8 @@ apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
   name: policy-istio-sample-mesh
+  labels:
+    mesh.open-cluster-management.io/mesh-name: sample-mesh
 spec:
   remediationAction: enforce
   disabled: false
@@ -53,7 +68,8 @@ spec:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: istio-cp
+          # Derived from the Policy name so meshes targeting the same spoke do not collide
+          name: '{{hub .PolicyMetadata.name hub}}-cp'
         spec:
           remediationAction: enforce
           severity: medium
@@ -66,17 +82,17 @@ spec:
                 metadata:
                   name: default
                 spec:
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "sample-mesh").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
                   values:
                     meshConfig:
-                      trustDomain: 'sample-mesh'
+                      trustDomain: '{{hub (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}'
                       # DNS capture lets sidecars resolve services that exist only in remote clusters
                       defaultConfig:
                         proxyMetadata:
                           ISTIO_META_DNS_CAPTURE: "true"
                           ISTIO_META_DNS_AUTO_ALLOCATE: "true"
                     global:
-                      meshID: 'sample-mesh'
+                      meshID: '{{hub (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}'
                       multiCluster:
                         clusterName: '{{hub .ManagedClusterName hub}}'
                       network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
@@ -84,7 +100,8 @@ spec:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: istio-gw
+          # Derived from the Policy name so meshes targeting the same spoke do not collide
+          name: '{{hub .PolicyMetadata.name hub}}-gw'
         spec:
           remediationAction: enforce
           severity: medium
@@ -96,7 +113,7 @@ spec:
                 kind: Gateway
                 metadata:
                   name: eastwestgateway
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "sample-mesh").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
                   labels:
                     topology.istio.io/network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
                 spec:
