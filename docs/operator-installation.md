@@ -96,6 +96,8 @@ done
 
 The samples use `mesh-placement` from Step 4. Apply the policy in the same namespace as the Placement and the mesh, `mesh-system`.
 
+> **Note:** Reusing the mesh's Placement is a quickstart shortcut that works for a single mesh spanning all operator clusters. In production, or whenever multiple meshes share spokes, target the operator with a Placement that covers every spoke that needs it across meshes. See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the full Placement strategy, including the IstioCNI pruning hazard of binding cluster-level policies to a mesh Placement.
+
 ### Kubernetes (Sail)
 
 ```bash

@@ -194,6 +194,8 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 ```
 
 > **Note:** The policy samples use the `sample-mesh` mesh and `mesh-placement` Placement names from [Step 4](#step-4-create-a-placement) and [Step 6](#step-6-create-a-multiclustermesh). If your mesh or Placement has a different name, set the `mesh.open-cluster-management.io/mesh-name` label on the Policy (it drives the mesh lookup, trust domain, and mesh ID) and edit the Placement reference and the Policy and PlacementBinding names in the samples before applying. The `kubectl wait` commands in this step and the cleanup commands in [Step 9](#step-9-cleanup) also assume the sample Policy and PlacementBinding names, so substitute your names there as well.
+>
+> Reusing `mesh-placement` for the mesh, its control plane policy, the operator, and IstioCNI is a quickstart shortcut: it works because the quickstart runs a single mesh on every cluster the operator covers. Outside the quickstart, each mesh and its Istio control plane policy should share a per-mesh Placement. Target the operator and IstioCNI with a separate Placement that covers every spoke that needs them across meshes; the operator and IstioCNI can share that Placement if they target the same spokes, or use separate Placements if their targets differ. Otherwise, removing a spoke from one mesh can prune the policy-created IstioCNI (the policy sets `pruneObjectBehavior: DeleteIfCreated`) while another mesh on that spoke still needs it.
 
 Verify per-cluster compliance:
 
