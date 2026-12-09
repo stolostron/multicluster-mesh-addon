@@ -248,6 +248,15 @@ See the [Sail operator ambient multicluster guide][sail-ambient-multicluster] fo
 
 The samples are minimal starting points. To configure additional Istio fields, such as discovery selectors, pilot settings, or proxy resource limits, edit `spec.values` in the Istio resource. See the [Sail operator API reference][sail-api] for all available fields.
 
+By default, the samples assume each service exists in every member cluster, so kube-dns resolves the service name locally and the sidecar load-balances across endpoints in all clusters. To call a service that exists only in a remote cluster by its `svc.cluster.local` name, enable Istio DNS capture: remote-only services are in the sidecar's registry through endpoint discovery, but the local cluster's kube-dns cannot resolve them. Add the following under `spec.values.meshConfig`:
+
+```yaml
+defaultConfig:
+  proxyMetadata:
+    ISTIO_META_DNS_CAPTURE: "true"
+    ISTIO_META_DNS_AUTO_ALLOCATE: "true"
+```
+
 Use the sample for your configuration path:
 
 | Configuration path | File to edit |

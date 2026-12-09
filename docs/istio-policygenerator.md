@@ -82,6 +82,7 @@ For example, use `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
 Renaming only the policy leaves the meshes sharing the same PlacementBinding.
 Unique policy and binding names only separate hub resources.
 If meshes select the same spoke, additional Istio configuration is required as described in [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
+For other changes to the Istio values, such as enabling DNS capture for services that exist only in remote clusters, see [Customize Istio](user-guide.md#customize-istio).
 
 Copy the `samples/policygenerator/` directory for each environment and set the values in `policygenerator.yaml`:
 
