@@ -76,8 +76,9 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 kubectl apply -n mesh-system -f samples/basic.yaml
 ```
 
-> **Note:** For OpenShift, use `samples/operator-policy-ossm.yaml` and `samples/openshift.yaml` instead of the Sail policy and `samples/basic.yaml`.
+> **Note:** For OpenShift, use `samples/operator-policy-ossm.yaml` instead of `samples/operator-policy-sail.yaml`.
 > Wait for `policy/policy-ossm-operator` to become Compliant before creating the mesh.
+> `samples/basic.yaml` works for both.
 
 This example uses the ACM `global` ClusterSet, which includes all managed clusters.
 For production, create a dedicated [ManagedClusterSet] with only the clusters that should participate in the mesh and bind it to the mesh namespace.

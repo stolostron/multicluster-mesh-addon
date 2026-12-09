@@ -10,8 +10,7 @@ The Istio installation samples configure sidecar mode only. For ambient mode, se
 |----------|----------|
 | [cert-manager-issuer.yaml](cert-manager-issuer.yaml) | Self-signed trust chain for testing |
 | [mesh-placement.yaml](mesh-placement.yaml) | ClusterSet binding and mesh member Placement (requires the `mesh-clusters` ClusterSet) |
-| [openshift.yaml](openshift.yaml) | OpenShift mesh (after OSSM operator is installed) |
-| [basic.yaml](basic.yaml) | kind / vanilla Kubernetes mesh (after Sail operator is installed) |
+| [basic.yaml](basic.yaml) | Minimal mesh for any platform (after the Sail or OSSM operator is installed) |
 | [complete.yaml](complete.yaml) | Fully annotated field reference |
 
 Apply hub samples on the hub cluster in your mesh namespace (for example `mesh-system`).

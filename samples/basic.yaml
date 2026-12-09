@@ -8,7 +8,7 @@ spec:
   placementRef:
     name: mesh-placement
   # Minimal security configuration using cert-manager for trust
-  # Install the Sail operator first (see samples/operator-policy-sail.yaml)
+  # Install a mesh operator first (Sail or OSSM; see samples/operator-policy-*.yaml)
   security:
     trust:
       certManager:
