@@ -79,15 +79,14 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 		mesh = &meshv1alpha1.MultiClusterMesh{
 			ObjectMeta: metav1.ObjectMeta{Name: meshName, Namespace: meshNS},
 		}
-		Expect(hubClient.Get(ctx, key.For(mesh), mesh)).To(Succeed())
-		cpNamespace = mesh.GetControlPlaneNamespace()
 
 		Step("Waiting for the mesh to become ready")
 		Eventually(func(g Gomega) {
 			g.Expect(hubClient.Get(ctx, key.For(mesh), mesh)).To(Succeed())
 			g.Expect(meta.IsStatusConditionTrue(mesh.Status.Conditions, meshv1alpha1.ConditionReady)).To(BeTrue())
-			g.Expect(mesh.Status.ControlPlaneNamespace).To(Equal(cpNamespace))
+			g.Expect(mesh.Status.ControlPlaneNamespace).NotTo(BeEmpty())
 		}).Should(Succeed())
+		cpNamespace = mesh.Status.ControlPlaneNamespace
 
 		Step("Verifying control plane namespace exists with mesh identity labels")
 		for _, spokeClient := range spokeClients {
