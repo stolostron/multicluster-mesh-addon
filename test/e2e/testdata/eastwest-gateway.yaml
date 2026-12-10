@@ -14,3 +14,5 @@ spec:
     protocol: TLS
     tls:
       mode: Passthrough
+      options:
+        gateway.istio.io/listener-protocol: auto-passthrough

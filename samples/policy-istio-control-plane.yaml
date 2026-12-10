@@ -1,4 +1,4 @@
-# Installs the Istio control plane and east-west gateway on clusters selected
+# Installs the Istio control plane on clusters selected
 # by the mesh Placement, using hub templates for per-cluster values.
 #
 # This sample configures sidecar mode only. For ambient mode, see
@@ -68,34 +68,6 @@ spec:
                       multiCluster:
                         clusterName: '{{hub .ManagedClusterName hub}}'
                       network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
-    - objectDefinition:
-        apiVersion: policy.open-cluster-management.io/v1
-        kind: ConfigurationPolicy
-        metadata:
-          name: istio-gw-<MESH_NAME>
-        spec:
-          remediationAction: enforce
-          severity: medium
-          pruneObjectBehavior: DeleteIfCreated
-          object-templates:
-            - complianceType: musthave
-              objectDefinition:
-                apiVersion: gateway.networking.k8s.io/v1
-                kind: Gateway
-                metadata:
-                  name: eastwestgateway
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "<MESH_NAME>").status.controlPlaneNamespace hub}}'
-                  labels:
-                    topology.istio.io/network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
-                spec:
-                  gatewayClassName: istio
-                  listeners:
-                    - name: cross-network
-                      hostname: "*.local"
-                      port: 15443
-                      protocol: TLS
-                      tls:
-                        mode: Passthrough
 ---
 apiVersion: policy.open-cluster-management.io/v1
 kind: PlacementBinding

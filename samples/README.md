@@ -43,7 +43,8 @@ Pre-built ACM policies that configure the Istio control plane on managed cluster
 
 | Manifest | Purpose |
 |----------|---------|
-| [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Istio CR + east-west Gateway (hub templates resolve per-cluster values) |
+| [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Istio CR (hub templates resolve per-cluster values) |
+| [policy-istio-gw.yaml](policy-istio-gw.yaml) | Istio east-west Gateway (hub templates resolve per-cluster values) |
 | [policy-istiocni.yaml](policy-istiocni.yaml) | IstioCNI namespace + CR + readiness check (cluster-level prerequisite for OpenShift and ambient; apply once, not per mesh) |
 
 Replace `<MESH_NAME>` and `<PLACEMENT_NAME>` in the sample with your values, then apply on the hub in the same namespace as the mesh:
@@ -52,6 +53,11 @@ Replace `<MESH_NAME>` and `<PLACEMENT_NAME>` in the sample with your values, the
 sed -e 's/<MESH_NAME>/basic-mesh/g' \
   -e 's/<PLACEMENT_NAME>/mesh-placement/g' \
   samples/policy-istio-control-plane.yaml \
+  | kubectl apply -n mesh-system -f -
+
+sed -e 's/<MESH_NAME>/basic-mesh/g' \
+  -e 's/<PLACEMENT_NAME>/mesh-placement/g' \
+  samples/policy-istio-gw.yaml \
   | kubectl apply -n mesh-system -f -
 ```
 

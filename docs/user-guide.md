@@ -239,6 +239,13 @@ sed -e 's/<MESH_NAME>/basic-mesh/g' \
   | kubectl apply -n mesh-system -f -
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
   policy/policy-istio-basic-mesh -n mesh-system --timeout=15m
+
+sed -e 's/<MESH_NAME>/basic-mesh/g' \
+  -e 's/<PLACEMENT_NAME>/mesh-placement/g' \
+  samples/policy-istio-gw.yaml \
+  | kubectl apply -n mesh-system -f -
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-gw-basic-mesh -n mesh-system --timeout=15m
 ```
 
 Verify per-cluster compliance:
@@ -318,8 +325,8 @@ If you used PolicyGenerator, follow its [cleanup instructions](istio-policygener
 First remove the Istio configuration. If you used the policy-based approach from Step 8, delete the policy and its binding on the hub:
 
 ```bash
-kubectl delete policy policy-istio-basic-mesh -n mesh-system
-kubectl delete placementbinding binding-istio-basic-mesh -n mesh-system
+kubectl delete policy policy-istio-basic-mesh policy-istio-gw-basic-mesh -n mesh-system
+kubectl delete placementbinding binding-istio-basic-mesh binding-istio-gw-basic-mesh -n mesh-system
 ```
 
 The sample policies set `pruneObjectBehavior: DeleteIfCreated`, so deleting them also removes the Istio CR and east-west gateway they created on the spokes. Pruning is asynchronous and only covers objects the policy created.
