@@ -256,7 +256,6 @@ By default, the samples assume each service exists in every member cluster, so k
 defaultConfig:
   proxyMetadata:
     ISTIO_META_DNS_CAPTURE: "true"
-    ISTIO_META_DNS_AUTO_ALLOCATE: "true"
 ```
 
 Use the sample for your configuration path:
