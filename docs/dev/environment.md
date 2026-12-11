@@ -9,7 +9,7 @@ It provisions one hub and two managed Kind clusters with OCM, the ManifestWorkRe
 make dev-env
 ```
 
-The command also creates the `mesh-cluster-set` ManagedClusterSet and assigns the managed clusters to it.
+The command also creates the `mesh-clusters` ManagedClusterSet and assigns the managed clusters to it.
 It does not create a MultiClusterMesh or install Istio control planes. Follow the [user guide](../user-guide.md) for mesh setup, or use the e2e suites, which create their own meshes. The developer test trust chain uses `ClusterIssuer/mesh-test-root-ca`; the user guide creates a separate namespaced issuer.
 
 If you need to create that resource separately after joining clusters, run:

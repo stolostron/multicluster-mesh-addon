@@ -388,7 +388,7 @@ join-clusters: $(CLUSTERADM) init-ocm $(addprefix create-,$(SPOKE_CLUSTERS)) ## 
 
 .PHONY: create-clusterset
 create-clusterset: $(CLUSTERADM) join-clusters ## Create the ManagedClusterSet for the configured clusters
-	$(call log,Creating ManagedClusterSet: mesh-cluster-set)
+	$(call log,Creating ManagedClusterSet: mesh-clusters)
 	$(DEV_ENV_SCRIPT) create-clusterset
 
 .PHONY: install-governance-policy-framework
