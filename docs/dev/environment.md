@@ -29,6 +29,7 @@ make dev-clean
 To practice the railroaded Sail version of the customer demo, provision one hub and three managed Kind clusters.
 The demo environment intentionally does not create a ManagedClusterSet.
 It prepares the add-on image, MetalLB, and the governance policy addons, but leaves the controller and Gateway API uninstalled so the demo can show those steps.
+It also installs the pinned kustomize and PolicyGenerator plugin the demo uses to generate its Istio policies.
 `make demo-sail` installs the controller from the local chart, using the image loaded into the hub.
 The demo selects clusters from the `default` ManagedClusterSet using the `mesh-demo=enabled` label.
 It labels the first two clusters interactively and adds the third cluster by labeling it during the scale-out portion of the demo.
@@ -39,7 +40,7 @@ make demo-dev-env
 make demo-sail
 ```
 
-Clean up the three-spoke environment with:
+Clean up the three-spoke environment and the rendered policy bundle in `/tmp/mcm-addon-demo` with:
 
 ```bash
 make demo-dev-clean

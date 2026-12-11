@@ -1,41 +1,33 @@
 # PolicyGenerator wraps the Istio manifests (with hub templates) into
 # Policy + ConfigurationPolicy + PlacementBinding objects.
 #
-# Before building:
-#   1. Set policyDefaults.namespace below to your mesh namespace.
-#   2. Set placement.placementName below to your mesh's Placement name
-#      (spec.placementRef.name on the MultiClusterMesh).
-#   3. Set the mesh.open-cluster-management.io/mesh-name label under
-#      policyDefaults.policyLabels below to your MultiClusterMesh name.
-#   4. Install the PolicyGenerator Kustomize plugin.
-#      See docs/istio-policygenerator.md#prerequisites for installation instructions.
+# Before building, install the PolicyGenerator Kustomize plugin.
+# See docs/istio-policygenerator.md#prerequisites for installation instructions.
+#
+# Render the MESH_NAMESPACE, MESH_NAME, and PLACEMENT_NAME placeholders with
+# envsubst into a copy of this directory (PLACEMENT_NAME is spec.placementRef.name
+# on the MultiClusterMesh), then build and apply.
+# See docs/istio-policygenerator.md#build-and-apply for the full procedure.
 #
 # The Istio manifests create the cluster-scoped Istio/default resource.
 # This sample is intended for one mesh per spoke. If multiple meshes share a hub
-# namespace, set policies[].name and placementBindingDefaults.name below to be
-# unique per mesh so the hub resources do not collide.
+# namespace, set policies[].name below to be unique per mesh so the hub resources do not collide.
 #
 # IstioCNI (OpenShift/ambient) is a cluster-level prerequisite and should be
 # managed separately. See samples/policy-istiocni.yaml.
-#
-# Build and apply:
-#   kustomize build --enable-alpha-plugins samples/policygenerator/ \
-#     | kubectl apply -n <mesh-namespace> -f -
 apiVersion: policy.open-cluster-management.io/v1
 kind: PolicyGenerator
 metadata:
   name: istio-control-plane
-placementBindingDefaults:
-  name: binding-istio
 policyDefaults:
-  namespace: <mesh-system>
+  namespace: ${MESH_NAMESPACE}
   policyLabels:
-    mesh.open-cluster-management.io/mesh-name: <MESH_NAME>
+    mesh.open-cluster-management.io/mesh-name: ${MESH_NAME}
   remediationAction: enforce
   severity: medium
   pruneObjectBehavior: DeleteIfCreated
   placement:
-    placementName: <mesh-placement>
+    placementName: ${PLACEMENT_NAME}
 policies:
   - name: policy-istio
     manifests:

@@ -224,7 +224,8 @@ The samples configure sidecar mode only. For ambient mode, see [Customize Istio]
 For OpenShift or ambient mode, install IstioCNI. IstioCNI is a cluster-level prerequisite (like the operator), not a per-mesh resource. Apply it once with a Placement covering all clusters that need CNI, typically the same Placement used for the operator:
 
 ```bash
-sed 's/<CNI_PLACEMENT_NAME>/mesh-placement/g' samples/policy-istiocni.yaml \
+CNI_PLACEMENT_NAME=mesh-placement \
+  envsubst < samples/policy-istiocni.yaml \
   | kubectl apply -n mesh-system -f -
 ```
 
