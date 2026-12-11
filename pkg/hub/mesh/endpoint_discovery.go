@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	meshv1alpha1 "github.com/stolostron/multicluster-mesh-addon/pkg/apis/mesh/v1alpha1"
 	"github.com/stolostron/multicluster-mesh-addon/pkg/key"
@@ -72,6 +73,17 @@ func IstioReaderManifestWorkName(mesh *meshv1alpha1.MultiClusterMesh) string {
 	return "multicluster-mesh-" + IstioReaderName(mesh)
 }
 
+// defaultTokenValidity mirrors the +kubebuilder:default marker on DiscoveryConfig.TokenValidity.
+const defaultTokenValidity = 360 * time.Hour
+
+// discoveryTokenValidity defaults to defaultTokenValidity when unset; the CRD default applies only when security.discovery is present.
+func discoveryTokenValidity(mesh *meshv1alpha1.MultiClusterMesh) metav1.Duration {
+	if validity := mesh.Spec.Security.Discovery.TokenValidity; validity != nil {
+		return *validity
+	}
+	return metav1.Duration{Duration: defaultTokenValidity}
+}
+
 // ensureManagedServiceAccount applies the desired ManagedServiceAccount state for a specific cluster using mesh's TokenValidity.
 func (r *Reconciler) ensureManagedServiceAccount(ctx context.Context, mesh *meshv1alpha1.MultiClusterMesh, cluster *clusterv1.ManagedCluster) error {
 	msaName := EndpointDiscoveryName(mesh)
@@ -90,7 +102,7 @@ func (r *Reconciler) ensureManagedServiceAccount(ctx context.Context, mesh *mesh
 		},
 		Spec: msav1beta1.ManagedServiceAccountSpec{
 			Rotation: msav1beta1.ManagedServiceAccountRotation{
-				Validity: *mesh.Spec.Security.Discovery.TokenValidity,
+				Validity: discoveryTokenValidity(mesh),
 			},
 		},
 	}
@@ -145,7 +157,7 @@ func (r *Reconciler) deleteAllManagedServiceAccounts(ctx context.Context, mesh *
 
 func (r *Reconciler) ensureManagedServiceAccountUpdated(ctx context.Context, mesh *meshv1alpha1.MultiClusterMesh, existing *msav1beta1.ManagedServiceAccount) error {
 	desiredLabels := meshOwnedLabels(mesh, existing.Namespace)
-	desiredValidity := *mesh.Spec.Security.Discovery.TokenValidity
+	desiredValidity := discoveryTokenValidity(mesh)
 
 	if maps.Equal(existing.Labels, desiredLabels) && existing.Spec.Rotation.Validity == desiredValidity {
 		return nil

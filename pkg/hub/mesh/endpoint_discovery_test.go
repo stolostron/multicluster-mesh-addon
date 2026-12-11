@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	meshv1alpha1 "github.com/stolostron/multicluster-mesh-addon/pkg/apis/mesh/v1alpha1"
 	"github.com/stolostron/multicluster-mesh-addon/pkg/key"
@@ -258,5 +259,37 @@ func TestEnsureRemoteSecretDistributionDoesNotUpdateUnchangedReplicaSet(t *testi
 	}
 	if mwrs.ResourceVersion != resourceVersion {
 		t.Errorf("unchanged distribution updated the ReplicaSet: resourceVersion %s became %s", resourceVersion, mwrs.ResourceVersion)
+	}
+}
+
+func TestDiscoveryTokenValidity(t *testing.T) {
+	tests := []struct {
+		name string
+		mesh *meshv1alpha1.MultiClusterMesh
+		want metav1.Duration
+	}{
+		{
+			name: "unset tokenValidity defaults to 360h",
+			mesh: &meshv1alpha1.MultiClusterMesh{},
+			want: metav1.Duration{Duration: 360 * time.Hour},
+		},
+		{
+			name: "configured tokenValidity is preserved",
+			mesh: &meshv1alpha1.MultiClusterMesh{Spec: meshv1alpha1.MultiClusterMeshSpec{
+				Security: meshv1alpha1.SecurityConfig{
+					Discovery: meshv1alpha1.DiscoveryConfig{
+						TokenValidity: &metav1.Duration{Duration: 15 * time.Minute},
+					},
+				},
+			}},
+			want: metav1.Duration{Duration: 15 * time.Minute},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := discoveryTokenValidity(tt.mesh); got != tt.want {
+				t.Errorf("discoveryTokenValidity() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
