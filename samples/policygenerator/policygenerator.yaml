@@ -6,14 +6,19 @@
 #   2. Set placement.placementName below to your mesh's Placement name
 #      (spec.placementRef.name on the MultiClusterMesh).
 #   3. Set the mesh.open-cluster-management.io/mesh-name label under
-#      policyDefaults.policyLabels below to your MultiClusterMesh name.
+#      policyDefaults.policyLabels to your MultiClusterMesh name.
 #   4. Install the PolicyGenerator Kustomize plugin.
 #      See docs/istio-policygenerator.md#prerequisites for installation instructions.
 #
+# The generated policy includes an inform cacerts check and makes the Istio CR
+# and gateway wait until Secret/cacerts exists. This is only for meshes with
+# addon-managed trust. Without trust, remove the cacerts manifest below.
+# orderManifests chains the generated templates: cacerts, then Istio, then gateway.
+#
 # The Istio manifests create the cluster-scoped Istio/default resource.
 # This sample is intended for one mesh per spoke. If multiple meshes share a hub
-# namespace, set policies[].name and placementBindingDefaults.name below to be
-# unique per mesh so the hub resources do not collide.
+# namespace, set policies[].name below to a unique value per mesh; the generated
+# ConfigurationPolicy and PlacementBinding names follow it.
 #
 # IstioCNI (OpenShift/ambient) is a cluster-level prerequisite and should be
 # managed separately. See samples/policy-istiocni.yaml.
@@ -25,8 +30,6 @@ apiVersion: policy.open-cluster-management.io/v1
 kind: PolicyGenerator
 metadata:
   name: istio-control-plane
-placementBindingDefaults:
-  name: binding-istio
 policyDefaults:
   namespace: <mesh-system>
   policyLabels:
@@ -34,10 +37,23 @@ policyDefaults:
   remediationAction: enforce
   severity: medium
   pruneObjectBehavior: DeleteIfCreated
+  consolidateManifests: false
+  orderManifests: true
   placement:
     placementName: <mesh-placement>
 policies:
   - name: policy-istio
     manifests:
+      - path: istio-manifests/cacerts.yaml
+        remediationAction: inform
+        evaluationInterval:
+          compliant: never
+          noncompliant: watch
+        # The inform check creates nothing; the enforce templates below handle cleanup.
+        pruneObjectBehavior: None
       - path: istio-manifests/istio.yaml
+        remediationAction: enforce
+        pruneObjectBehavior: DeleteIfCreated
       - path: istio-manifests/eastwest-gateway.yaml
+        remediationAction: enforce
+        pruneObjectBehavior: DeleteIfCreated

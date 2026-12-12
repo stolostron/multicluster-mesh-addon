@@ -43,16 +43,15 @@ Pre-built ACM policies that configure the Istio control plane on managed cluster
 
 | Manifest | Purpose |
 |----------|---------|
-| [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Istio CR + east-west Gateway (hub templates resolve per-cluster values) |
+| [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Istio CR + east-west Gateway, gated on `Secret/cacerts` (hub templates resolve per-cluster values) |
 | [policy-istiocni.yaml](policy-istiocni.yaml) | IstioCNI namespace + CR + readiness check (cluster-level prerequisite for OpenShift and ambient; apply once, not per mesh) |
 
-Replace `<MESH_NAME>` and `<PLACEMENT_NAME>` in the sample with your values, then apply on the hub in the same namespace as the mesh:
+The control-plane policy ensures that the Istio CR is created only when `Secret/cacerts` is available. Use this approach for meshes with addon-managed trust. For meshes without trust, remove the cacerts check template and both `extraDependencies` blocks.
+
+The sample uses the `basic-mesh` mesh and `mesh-placement` Placement names from the user guide. If your mesh or Placement has a different name, edit the `mesh.open-cluster-management.io/mesh-name` label, the Placement reference, and the Policy and PlacementBinding names. Then apply on the hub in the same namespace as the mesh:
 
 ```bash
-sed -e 's/<MESH_NAME>/basic-mesh/g' \
-  -e 's/<PLACEMENT_NAME>/mesh-placement/g' \
-  samples/policy-istio-control-plane.yaml \
-  | kubectl apply -n mesh-system -f -
+kubectl apply -n mesh-system -f samples/policy-istio-control-plane.yaml
 ```
 
 See [Step 8 of the User Guide](../docs/user-guide.md#step-8-configure-istio) for the full procedure.
@@ -67,6 +66,7 @@ Decomposed manifests with hub templates for use with the [PolicyGenerator Kustom
 | [policygenerator/policygenerator.yaml](policygenerator/policygenerator.yaml) | PolicyGenerator CR defining policies |
 | [policygenerator/istio-manifests/istio.yaml](policygenerator/istio-manifests/istio.yaml) | Istio CR with hub templates |
 | [policygenerator/istio-manifests/eastwest-gateway.yaml](policygenerator/istio-manifests/eastwest-gateway.yaml) | East-west Gateway with hub templates |
+| [policygenerator/istio-manifests/cacerts.yaml](policygenerator/istio-manifests/cacerts.yaml) | `Secret/cacerts` check that gates the Istio CR |
 
 IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
 
