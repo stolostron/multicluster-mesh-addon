@@ -151,6 +151,10 @@ Common causes:
 - cert-manager failed to issue the certificate (check cert-manager controller logs for details).
 - The cacerts ManifestWork exists but hasn't been applied on the spoke (e.g., the control plane namespace doesn't exist on the spoke cluster).
 
+### Istio policy stays Pending/NonCompliant until cacerts exists
+
+The policy sample gates the Istio CR and gateway on `Secret/cacerts`. A newly selected cluster stays Pending (or NonCompliant while the inform check reports the missing Secret) until the addon distributes cacerts. Check the inform `ConfigurationPolicy` message and the [cacerts distribution steps](#no-cacerts-secret-on-spoke-clusters-trustdistributedfalse). The check latches after the first success, so deleting cacerts later does not change the policy or delete the Istio CR.
+
 ### Mesh shows PlacementNotFound
 
 The Placement referenced by `spec.placementRef.name` does not exist in the mesh's namespace.

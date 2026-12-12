@@ -4,13 +4,27 @@
 # This sample configures sidecar mode only. For ambient mode, see
 # docs/user-guide.md#customize-istio.
 #
+# The sample uses the mesh and Placement names from the user guide:
+#   - basic-mesh: the MultiClusterMesh created in Step 6 (also the CA trust
+#     domain), set with the mesh.open-cluster-management.io/mesh-name label on
+#     the Policy. Hub templates resolve the label to look up the
+#     MultiClusterMesh for the control plane namespace and to set the Istio
+#     trust domain and mesh ID.
+#   - mesh-placement: the Placement created in Step 4.
+# Edit the label value, Placement reference, and the Policy and
+# PlacementBinding names if yours differ.
+#
+# The policy gates the Istio CR and gateway on Secret/cacerts in the control
+# plane namespace, so a new cluster does not start istiod before the addon
+# distributes trust. This gate is only for meshes with addon-managed trust
+# (spec.security.trust.certManager.issuerRef.name). Without trust, no cacerts
+# Secret is created: remove the cacerts check template and the extraDependencies
+# from the two enforce templates.
+#
 # Before applying:
-#   1. Replace <MESH_NAME> with your mesh name.
-#   2. Replace <PLACEMENT_NAME> with your mesh's Placement name
-#      (spec.placementRef.name on the MultiClusterMesh).
-#   3. The addon must have created the MultiClusterMesh and populated
+#   1. The addon must have created the MultiClusterMesh and populated
 #      status.controlPlaneNamespace.
-#   4. governance-policy-framework and config-policy-controller must be enabled
+#   2. governance-policy-framework and config-policy-controller must be enabled
 #      on the managed clusters. See docs/operator-installation.md for setup.
 #
 # Apply on the hub:
@@ -20,10 +34,20 @@
 # propagator restricts hub template lookups to the policy namespace by default.
 #
 # The hub template variables are resolved per cluster at propagation time:
+#   - mesh name: read from the mesh.open-cluster-management.io/mesh-name label
+#     on the Policy; used for the MultiClusterMesh lookup, trust domain, and mesh ID
 #   - controlPlaneNamespace: read from the MultiClusterMesh status in the policy namespace
-#   - meshName, trustDomain: literals supplied below (the trust domain is the mesh name)
 #   - ManagedClusterName: built-in, resolves to the cluster name
 #   - topology.istio.io/network label: falls back to the cluster name
+#
+# If multiple meshes share a hub namespace, rename the Policy and PlacementBinding
+# per mesh (for example policy-istio-<mesh-name> and binding-istio-<mesh-name>)
+# and keep the PlacementBinding subject pointing at the renamed Policy. Also
+# update the two extraDependencies names to <new-policy-name>-cacerts.
+#
+# The rendered ConfigurationPolicy names must be unique on each spoke. The
+# Istio and gateway names are derived from the Policy name; the cacerts check is
+# named <Policy name>-cacerts.
 #
 # This sample creates the cluster-scoped Istio/default resource and is intended
 # for one mesh per spoke. Running two meshes on the same cluster requires
@@ -37,16 +61,44 @@
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
-  name: policy-istio-<MESH_NAME>
+  name: policy-istio-basic-mesh
+  labels:
+    mesh.open-cluster-management.io/mesh-name: basic-mesh
 spec:
-  remediationAction: enforce
+  # Set remediationAction per template so the cacerts check stays in inform mode.
   disabled: false
   policy-templates:
     - objectDefinition:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: istio-cp-<MESH_NAME>
+          name: '{{hub .PolicyMetadata.name hub}}-cacerts'
+        spec:
+          remediationAction: inform
+          severity: medium
+          evaluationInterval:
+            compliant: never
+            noncompliant: watch
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Secret
+                metadata:
+                  name: cacerts
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
+                type: kubernetes.io/tls
+    - extraDependencies:
+        # Update this name if you rename the Policy.
+        - apiVersion: policy.open-cluster-management.io/v1
+          kind: ConfigurationPolicy
+          name: policy-istio-basic-mesh-cacerts
+          compliance: Compliant
+      objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: '{{hub .PolicyMetadata.name hub}}-cp'
         spec:
           remediationAction: enforce
           severity: medium
@@ -59,20 +111,26 @@ spec:
                 metadata:
                   name: default
                 spec:
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "<MESH_NAME>").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
                   values:
                     meshConfig:
-                      trustDomain: '<MESH_NAME>'
+                      trustDomain: '{{hub (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}'
                     global:
-                      meshID: '<MESH_NAME>'
+                      meshID: '{{hub (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}'
                       multiCluster:
                         clusterName: '{{hub .ManagedClusterName hub}}'
                       network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
-    - objectDefinition:
+    - extraDependencies:
+        # Update this name if you rename the Policy.
+        - apiVersion: policy.open-cluster-management.io/v1
+          kind: ConfigurationPolicy
+          name: policy-istio-basic-mesh-cacerts
+          compliance: Compliant
+      objectDefinition:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: istio-gw-<MESH_NAME>
+          name: '{{hub .PolicyMetadata.name hub}}-gw'
         spec:
           remediationAction: enforce
           severity: medium
@@ -84,7 +142,7 @@ spec:
                 kind: Gateway
                 metadata:
                   name: eastwestgateway
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "<MESH_NAME>").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
                   labels:
                     topology.istio.io/network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
                 spec:
@@ -100,12 +158,12 @@ spec:
 apiVersion: policy.open-cluster-management.io/v1
 kind: PlacementBinding
 metadata:
-  name: binding-istio-<MESH_NAME>
+  name: binding-istio-basic-mesh
 placementRef:
   apiGroup: cluster.open-cluster-management.io
   kind: Placement
-  name: <PLACEMENT_NAME>
+  name: mesh-placement
 subjects:
   - apiGroup: policy.open-cluster-management.io
     kind: Policy
-    name: policy-istio-<MESH_NAME>
+    name: policy-istio-basic-mesh
