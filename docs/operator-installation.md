@@ -18,7 +18,7 @@ Before applying an OperatorPolicy, set up the governance framework on the hub an
 
 ### Install Gateway API CRDs
 
-The east-west gateway samples use [Gateway API] in all three configuration paths: ACM policies, PolicyGenerator, and manual installation. Your clusters may already provide these CRDs. If compatible CRDs are already present, no separate installation is needed.
+The east-west gateway samples use [Gateway API] in the ACM policy and PolicyGenerator configuration paths. Your clusters may already provide these CRDs. If compatible CRDs are already present, no separate installation is needed.
 
 The following example checks each spoke and installs the CRDs only when they are absent. Use a Gateway API version supported by your Istio/operator release. Replace the example context names with those from your kubeconfig:
 
@@ -95,6 +95,8 @@ done
 ## Apply the OperatorPolicy
 
 The samples use `mesh-placement` from Step 4. Apply the policy in the same namespace as the Placement and the mesh, `mesh-system`.
+
+> **Note:** Reusing the mesh's Placement is a quickstart shortcut that works for a single mesh spanning all operator clusters. In production, or whenever multiple meshes share spokes, target the operator with a Placement that covers every spoke that needs it across meshes. See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the full Placement strategy, including the IstioCNI pruning hazard of binding cluster-level policies to a mesh Placement.
 
 ### Kubernetes (Sail)
 
