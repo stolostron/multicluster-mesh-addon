@@ -30,18 +30,21 @@ The templates use the root Policy's namespace and mesh-name label. The Policy mu
 
 ## Sample directory structure
 
-The `samples/policygenerator/` directory provides a working example:
+The `samples/policygenerator/` directory provides three bundles, one per policy it generates:
 
 ```
 samples/policygenerator/
-  kustomization.yaml           # references policygenerator.yaml as a generator
-  policygenerator.yaml         # PolicyGenerator CR defining policies and manifests
-  istio-manifests/
-    istio.yaml                 # Istio CR with hub templates
-    eastwest-gateway.yaml      # Gateway with hub templates
+  istio/                       # Istio control plane bundle, per mesh
+    kustomization.yaml         # references policygenerator.yaml as a generator
+    policygenerator.yaml       # PolicyGenerator CR defining policies and manifests
+    manifests/
+      istio.yaml               # Istio CR with hub templates
+      eastwest-gateway.yaml    # Gateway with hub templates
+  operator/                    # operator policy bundle, OPERATOR=sail or ossm
+  istiocni/                    # IstioCNI policy bundle, OpenShift and ambient
 ```
 
-> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately using the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample with a Placement covering all clusters that need CNI.
+> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately with the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample or the [istiocni bundle](../samples/policygenerator/istiocni/policygenerator.yaml), with a Placement covering all clusters that need CNI.
 
 When CNI is used, wait for the CNI policy to report `Compliant` before deploying mesh workloads.
 This includes checking that `IstioCNI/default` reports `Ready=True`.
@@ -49,12 +52,19 @@ See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the app
 
 ## Build and apply
 
-In `policygenerator.yaml`, set `policyDefaults.namespace`, `policyDefaults.placement.placementName`, and the `mesh.open-cluster-management.io/mesh-name` label under `policyDefaults.policyLabels` to your mesh namespace, Placement name, and mesh name. Set `MESH_NAMESPACE` to the same namespace as `policyDefaults.namespace`, then build and apply:
+Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders in `policygenerator.yaml` with envsubst into a copy of the bundle directory, so the manifest paths referenced by the config travel with it, then build and apply:
 
 ```bash
-MESH_NAMESPACE=mesh-system
-kustomize build --enable-alpha-plugins samples/policygenerator/ \
+export MESH_NAMESPACE=mesh-system
+export MESH_NAME=sample-mesh
+export PLACEMENT_NAME=mesh-placement
+render_dir="$(mktemp -d)"
+cp -r samples/policygenerator/istio/. "${render_dir}"/
+envsubst < samples/policygenerator/istio/policygenerator.yaml \
+  > "${render_dir}/policygenerator.yaml"
+kustomize build --enable-alpha-plugins "${render_dir}" \
   | kubectl apply -n "$MESH_NAMESPACE" -f -
+rm -rf "${render_dir}"
 ```
 
 For additional Istio settings and the sample file to edit, see [Customize Istio](user-guide.md#customize-istio).
@@ -75,28 +85,28 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 ## Per-environment customization
 
 PolicyGenerator requires all manifest paths to be within the build directory tree.
-Set each environment's namespace, Placement, and mesh-name label in its `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the generated policy's metadata.
+Render each environment's namespace, Placement, and mesh-name label into its copy of `policygenerator.yaml` with envsubst. The Istio manifests read the namespace and mesh name from the generated policy's metadata.
 
-If multiple meshes share a hub namespace, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh.
-For example, use `policy-istio-basic-mesh` and `binding-istio-basic-mesh`.
-Renaming only the policy leaves the meshes sharing the same PlacementBinding.
-Unique policy and binding names only separate hub resources.
+If multiple meshes share a hub namespace, set `policies[].name` to a unique value for each mesh, for example `policy-istio-sample-mesh`.
+In a single-policy build the PlacementBinding name derives from the policy name, so unique policy names also keep the bindings unique.
+The generated ConfigurationPolicy names also derive from `policies[].name`, so unique policy names keep the templates distinct on a spoke the meshes share.
+Unique names separate hub resources and the generated templates, not the Istio objects themselves.
 If meshes select the same spoke, additional Istio configuration is required as described in [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
 
-Copy the `samples/policygenerator/` directory for each environment and set the values in `policygenerator.yaml`:
+Copy the `samples/policygenerator/istio/` directory for each environment and render the placeholders in its `policygenerator.yaml` with envsubst:
 
 ```
 my-mesh-config/
   production/
     kustomization.yaml
     policygenerator.yaml         # production namespace, Placement, and mesh-name label
-    istio-manifests/
+    manifests/
       istio.yaml
       eastwest-gateway.yaml
   staging/
     kustomization.yaml
     policygenerator.yaml         # staging namespace, Placement, and mesh-name label
-    istio-manifests/
+    manifests/
       istio.yaml
       eastwest-gateway.yaml
 ```
@@ -119,7 +129,7 @@ Delete the generated policy and its binding on the hub. Use the namespace config
 
 ```bash
 kubectl delete policy policy-istio -n "$MESH_NAMESPACE"
-kubectl delete placementbinding binding-istio -n "$MESH_NAMESPACE"
+kubectl delete placementbinding binding-policy-istio -n "$MESH_NAMESPACE"
 ```
 
 The generated policy sets `pruneObjectBehavior: DeleteIfCreated`.

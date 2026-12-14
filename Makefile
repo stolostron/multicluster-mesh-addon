@@ -285,9 +285,15 @@ override ISTIOCTL := $(BIN_DIR)/istioctl
 # Istio names its macOS archives "osx" instead of "darwin".
 ISTIO_OS := $(subst darwin,osx,$(OS))
 
+KUSTOMIZE_VERSION ?= v5.8.1
+POLICY_GENERATOR_VERSION ?= v1.19.0
+override KUSTOMIZE := $(BIN_DIR)/kustomize
+override KUSTOMIZE_PLUGIN_HOME := $(BIN_DIR)/kustomize-plugins
+POLICY_GENERATOR := $(KUSTOMIZE_PLUGIN_HOME)/policy.open-cluster-management.io/v1/policygenerator/PolicyGenerator
+
 export DEV_KUBE_DIR K8S_VERSION OLM_VERSION CERT_MANAGER_VERSION MSA_VERSION
 export METALLB_VERSION GATEWAY_API_VERSION
-export KIND CLUSTERADM HELM ISTIOCTL CONTAINER_ENGINE
+export KIND CLUSTERADM HELM ISTIOCTL KUSTOMIZE KUSTOMIZE_PLUGIN_HOME CONTAINER_ENGINE
 export SPOKE_CLUSTERS
 export DEMO_DRY_RUN DEMO_KUBECONFIG ISTIO_VERSION
 export PLATFORM
@@ -307,6 +313,20 @@ $(ISTIOCTL): | $(BIN_DIR)
 	@hack/install-bin.sh "$(ISTIOCTL)" "$(ISTIO_VERSION)" "version --remote=false" \
 		"https://github.com/istio/istio/releases/download/$(ISTIO_VERSION)/istio-$(ISTIO_VERSION)-$(ISTIO_OS)-$(ARCH).tar.gz" "istio-$(ISTIO_VERSION)/bin/istioctl"
 
+# Mark phony to ensure we have the desired version
+.PHONY: $(KUSTOMIZE)
+$(KUSTOMIZE): | $(BIN_DIR)
+	@hack/install-bin.sh "$(KUSTOMIZE)" "$(KUSTOMIZE_VERSION)" "version" \
+		"https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F$(KUSTOMIZE_VERSION)/kustomize_$(KUSTOMIZE_VERSION)_$(OS)_$(ARCH).tar.gz" "kustomize"
+
+.PHONY: $(POLICY_GENERATOR)
+$(POLICY_GENERATOR):
+	@mkdir -p $(dir $(POLICY_GENERATOR))
+	@if ! test -x $(POLICY_GENERATOR) || ! $(POLICY_GENERATOR) --version | grep -q $(POLICY_GENERATOR_VERSION); then \
+		echo "Installing PolicyGenerator $(POLICY_GENERATOR_VERSION)..."; \
+		GOBIN=$(dir $(POLICY_GENERATOR)) go install open-cluster-management.io/policy-generator-plugin/cmd/PolicyGenerator@$(POLICY_GENERATOR_VERSION); \
+	fi
+
 .PHONY: dev-env-base
 dev-env-base:
 	$(DEV_ENV_SCRIPT) check-host
@@ -319,6 +339,7 @@ dev-env: dev-env-base ## Provision full dev environment (Kind + OCM + addon + op
 	$(call log,Dev environment ready. Use KUBECONFIG=$(HUB_KUBECONFIG) to interact with the hub.)
 
 .PHONY: demo-dev-env
+demo-dev-env: $(KUSTOMIZE) $(POLICY_GENERATOR)
 demo-dev-env: ## Provision the local demo environment (Kind + OCM + 3 spokes + addon image)
 	$(MAKE) --no-print-directory \
 		SPOKE_CLUSTERS="cluster1 cluster2 cluster3" \
@@ -327,10 +348,11 @@ demo-dev-env: ## Provision the local demo environment (Kind + OCM + 3 spokes + a
 
 .PHONY: demo-dev-clean
 demo-dev-clean: ## Destroy the local 3-spoke demo environment
+	rm -rf /tmp/mcm-addon-demo
 	$(MAKE) --no-print-directory SPOKE_CLUSTERS="cluster1 cluster2 cluster3" dev-clean
 
 .PHONY: demo
-demo: $(HELM) $(ISTIOCTL)
+demo: $(HELM) $(ISTIOCTL) $(KUSTOMIZE) $(POLICY_GENERATOR)
 demo: ## Run the interactive OpenShift ACM and OSSM demo
 	@if [ -z "$(DEMO_KUBECONFIG)" ]; then \
 		echo "ERROR: DEMO_KUBECONFIG is required (hub:spoke1:spoke2:spoke3 kubeconfig paths)"; exit 1; \
@@ -341,7 +363,7 @@ demo: ## Run the interactive OpenShift ACM and OSSM demo
 	@$(DEMO_SCRIPT)
 
 .PHONY: demo-sail
-demo-sail: $(HELM) $(ISTIOCTL)
+demo-sail: $(HELM) $(ISTIOCTL) $(KUSTOMIZE) $(POLICY_GENERATOR)
 demo-sail: export PLATFORM=kind
 demo-sail: export SPOKE_CLUSTERS=cluster1 cluster2 cluster3
 demo-sail: export DEMO_KUBECONFIG=.kube/hub.config:.kube/cluster1.config:.kube/cluster2.config:.kube/cluster3.config

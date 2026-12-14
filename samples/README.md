@@ -9,8 +9,7 @@ The Istio installation samples configure sidecar mode only. For ambient mode, se
 | Manifest | Use when |
 |----------|----------|
 | [cert-manager-issuer.yaml](cert-manager-issuer.yaml) | Self-signed trust chain for testing |
-| [openshift.yaml](openshift.yaml) | OpenShift mesh (after OSSM operator is installed) |
-| [basic.yaml](basic.yaml) | kind / vanilla Kubernetes mesh (after Sail operator is installed) |
+| [basic.yaml](basic.yaml) | Minimal mesh for any platform (after the Sail or OSSM operator is installed) |
 | [complete.yaml](complete.yaml) | Fully annotated field reference |
 
 Apply hub samples on the hub cluster in your mesh namespace (for example `mesh-system`).
@@ -63,18 +62,23 @@ Decomposed manifests with hub templates for use with the [PolicyGenerator Kustom
 
 | Path | Purpose |
 |------|---------|
-| [policygenerator/kustomization.yaml](policygenerator/kustomization.yaml) | Kustomize entry point |
-| [policygenerator/policygenerator.yaml](policygenerator/policygenerator.yaml) | PolicyGenerator CR defining policies |
-| [policygenerator/istio-manifests/istio.yaml](policygenerator/istio-manifests/istio.yaml) | Istio CR with hub templates |
-| [policygenerator/istio-manifests/eastwest-gateway.yaml](policygenerator/istio-manifests/eastwest-gateway.yaml) | East-west Gateway with hub templates |
+| [policygenerator/istio/](policygenerator/istio/policygenerator.yaml) | Istio control plane bundle, per mesh (manifests use hub templates) |
+| [policygenerator/operator/](policygenerator/operator/policygenerator.yaml) | Operator policy bundle, `OPERATOR=sail` or `ossm` |
+| [policygenerator/istiocni/](policygenerator/istiocni/policygenerator.yaml) | IstioCNI policy bundle, OpenShift and ambient |
 
-IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
+IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately with the pre-built [policy-istiocni.yaml](policy-istiocni.yaml) or the [istiocni bundle](policygenerator/istiocni/policygenerator.yaml).
 
-Set the mesh namespace, Placement name, and mesh-name policy label in `policygenerator/policygenerator.yaml`, then build and apply:
+Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders with envsubst into a copy of the directory, then build and apply:
 
 ```bash
-kustomize build --enable-alpha-plugins samples/policygenerator/ \
+render_dir="$(mktemp -d)"
+cp -r samples/policygenerator/istio/. "${render_dir}"/
+MESH_NAMESPACE=mesh-system MESH_NAME=sample-mesh PLACEMENT_NAME=mesh-placement \
+  envsubst < samples/policygenerator/istio/policygenerator.yaml \
+  > "${render_dir}/policygenerator.yaml"
+kustomize build --enable-alpha-plugins "${render_dir}" \
   | kubectl apply -n mesh-system -f -
+rm -rf "${render_dir}"
 ```
 
 See [Configure Istio with PolicyGenerator](../docs/istio-policygenerator.md) for the full guide.

@@ -1,0 +1,54 @@
+# Generates the IstioCNI policy (policy-istiocni), required on
+# OpenShift and for ambient mode.
+# The raw equivalent without build tools is samples/policy-istiocni.yaml.
+#
+# IstioCNI is a cluster-level prerequisite applied once per fleet, not per
+# mesh: it carries no mesh-name label, it binds to its own Placement which can
+# be broader than any mesh Placement, and it should survive mesh teardown.
+#
+# Before building, install the PolicyGenerator Kustomize plugin.
+# See docs/istio-policygenerator.md#prerequisites for installation instructions.
+#
+# Prerequisites on the hub:
+#   - a Placement named PLACEMENT_NAME in NAMESPACE, with a
+#     ManagedClusterSetBinding for its ClusterSet
+#
+# Render the NAMESPACE and PLACEMENT_NAME placeholders with envsubst into a
+# copy of this directory, then build and apply:
+#   render_dir="$(mktemp -d)"
+#   cp -r samples/policygenerator/istiocni/. "${render_dir}/"
+#   NAMESPACE=mesh-system PLACEMENT_NAME=mesh-placement \
+#     envsubst < samples/policygenerator/istiocni/policygenerator.yaml \
+#     > "${render_dir}/policygenerator.yaml"
+#   kustomize build --enable-alpha-plugins "${render_dir}" \
+#     | kubectl apply -n mesh-system -f -
+#
+# Wait for the policy to become Compliant; it reports Compliant only once
+# IstioCNI is Ready:
+#   kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+#     policy/policy-istiocni -n mesh-system --timeout=10m
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: istiocni
+policyDefaults:
+  namespace: ${NAMESPACE}
+  remediationAction: enforce
+  severity: medium
+  placement:
+    placementName: ${PLACEMENT_NAME}
+policies:
+  # consolidateManifests is false so each manifest gets its own
+  # ConfigurationPolicy and the readiness check can stay in inform mode.
+  - name: policy-istiocni
+    consolidateManifests: false
+    manifests:
+      - path: manifests/istiocni-namespace.yaml
+        name: istiocni-namespace
+        pruneObjectBehavior: DeleteIfCreated
+      - path: manifests/istiocni.yaml
+        name: istiocni
+        pruneObjectBehavior: DeleteIfCreated
+      - path: manifests/istiocni-ready.yaml
+        name: istiocni-ready
+        remediationAction: inform

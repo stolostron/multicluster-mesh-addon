@@ -1,0 +1,7 @@
+# IstioCNI is a cluster-scoped resource, identical on every cluster.
+apiVersion: sailoperator.io/v1
+kind: IstioCNI
+metadata:
+  name: default
+spec:
+  namespace: istio-cni

@@ -1,0 +1,62 @@
+# Generates the mesh operator policy: an OSSM operator policy on
+# OpenShift (policy-ossm-operator) or a Sail operator policy on vanilla
+# Kubernetes (policy-sail-operator).
+# The raw equivalents without build tools are samples/operator-policy-ossm.yaml
+# and samples/operator-policy-sail.yaml.
+#
+# The operator policy is a cluster-level prerequisite applied once per fleet,
+# not per mesh: it carries no mesh-name label, it binds to its own Placement
+# which can be broader than any mesh Placement, and it should survive mesh
+# teardown.
+#
+# For IstioCNI (OpenShift and ambient mode), build the istiocni/ directory
+# next to this one as a separate bundle; see ../istiocni/policygenerator.yaml.
+#
+# Before building, install the PolicyGenerator Kustomize plugin.
+# See docs/istio-policygenerator.md#prerequisites for installation instructions.
+#
+# Prerequisites on the managed clusters:
+#   - OLM
+#   - governance-policy-framework and config-policy-controller add-ons
+#   - OperatorPolicy enabled on config-policy-controller
+#     (annotate ManagedClusterAddOn: operator-policy-disabled=false)
+#
+# Prerequisites on the hub:
+#   - a Placement named PLACEMENT_NAME in NAMESPACE, with a
+#     ManagedClusterSetBinding for its ClusterSet
+#
+# Render the NAMESPACE, PLACEMENT_NAME, and OPERATOR placeholders with envsubst
+# into a copy of this directory, then build and apply:
+#   render_dir="$(mktemp -d)"
+#   cp -r samples/policygenerator/operator/. "${render_dir}/"
+#   NAMESPACE=mesh-system PLACEMENT_NAME=mesh-placement OPERATOR=sail \
+#     envsubst < samples/policygenerator/operator/policygenerator.yaml \
+#     > "${render_dir}/policygenerator.yaml"
+#   kustomize build --enable-alpha-plugins "${render_dir}" \
+#     | kubectl apply -n mesh-system -f -
+#
+# Wait for the policy to become Compliant; the OperatorPolicy is emitted as a
+# direct policy template, so the policy reports Compliant only once the
+# operator is installed:
+#   kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+#     policy/policy-sail-operator -n mesh-system --timeout=10m
+#
+# The generated PlacementBinding is named after the policy
+# (binding-policy-sail-operator).
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: operator
+policyDefaults:
+  namespace: ${NAMESPACE}
+  remediationAction: enforce
+  severity: medium
+  placement:
+    placementName: ${PLACEMENT_NAME}
+policies:
+  # OperatorPolicy is a policy-type manifest, so the generator emits it as a
+  # direct policy template and the policy reports Compliant only once the
+  # operator is installed.
+  - name: policy-${OPERATOR}-operator
+    manifests:
+      - path: manifests/${OPERATOR}.yaml
