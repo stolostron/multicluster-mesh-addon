@@ -224,8 +224,7 @@ The samples configure sidecar mode only. For ambient mode, see [Customize Istio]
 For OpenShift or ambient mode, install IstioCNI. IstioCNI is a cluster-level prerequisite (like the operator), not a per-mesh resource. Apply it once with a Placement covering all clusters that need CNI, typically the same Placement used for the operator:
 
 ```bash
-CNI_PLACEMENT_NAME=mesh-placement \
-  envsubst < samples/policy-istiocni.yaml \
+sed 's/<CNI_PLACEMENT_NAME>/mesh-placement/g' samples/policy-istiocni.yaml \
   | kubectl apply -n mesh-system -f -
 ```
 
@@ -302,7 +301,7 @@ Use the sample for your configuration path:
 |---|---|
 | ACM policies | The Istio `objectDefinition` in [samples/policy-istio-control-plane.yaml](../samples/policy-istio-control-plane.yaml) |
 | Manual | [samples/istio/istio.yaml](../samples/istio/istio.yaml) |
-| PolicyGenerator | [samples/policygenerator/istio-manifests/istio.yaml](../samples/policygenerator/istio-manifests/istio.yaml) |
+| PolicyGenerator | [samples/policygenerator/istio/manifests/istio.yaml](../samples/policygenerator/istio/manifests/istio.yaml) |
 
 Make these changes before applying the policy, substituting variables in the manual samples, or building with PolicyGenerator.
 
@@ -349,10 +348,8 @@ kubectl delete multiclustermesh -n mesh-system <mesh-name>
 
 <!-- Reference links -->
 [cert-manager]: https://cert-manager.io/
-[clusteradm]: https://open-cluster-management.io/docs/getting-started/installation/start-the-control-plane/
 [fleet-mesh]: https://github.com/kiali/openshift-servicemesh-plugin/blob/main/docs/fleet-mesh/DEV-PREVIEW-GUIDE.md
-[gpf]: https://open-cluster-management.io/docs/getting-started/integration/policy-controllers/
-[kind]: https://kind.sigs.k8s.io/
+[gpf]: https://open-cluster-management.io/docs/getting-started/integration/policy-controllers/policy-framework/
 [mwrs]: https://open-cluster-management.io/docs/concepts/work-distribution/manifestworkreplicaset/
 [clusterset]: https://open-cluster-management.io/docs/concepts/cluster-inventory/managedclusterset/
 [ManagedClusterSet]: https://open-cluster-management.io/docs/concepts/cluster-inventory/managedclusterset/

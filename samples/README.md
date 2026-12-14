@@ -62,20 +62,19 @@ Decomposed manifests with hub templates for use with the [PolicyGenerator Kustom
 
 | Path | Purpose |
 |------|---------|
-| [policygenerator/kustomization.yaml](policygenerator/kustomization.yaml) | Kustomize entry point |
-| [policygenerator/policygenerator.yaml](policygenerator/policygenerator.yaml) | PolicyGenerator CR defining policies |
-| [policygenerator/istio-manifests/istio.yaml](policygenerator/istio-manifests/istio.yaml) | Istio CR with hub templates |
-| [policygenerator/istio-manifests/eastwest-gateway.yaml](policygenerator/istio-manifests/eastwest-gateway.yaml) | East-west Gateway with hub templates |
+| [policygenerator/istio/](policygenerator/istio/policygenerator.yaml) | Istio control plane bundle, per mesh (manifests use hub templates) |
+| [policygenerator/operator/](policygenerator/operator/policygenerator.yaml) | Operator policy bundle, `OPERATOR=sail` or `ossm` |
+| [policygenerator/istiocni/](policygenerator/istiocni/policygenerator.yaml) | IstioCNI policy bundle, OpenShift and ambient |
 
-IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
+IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately with the pre-built [policy-istiocni.yaml](policy-istiocni.yaml) or the [istiocni bundle](policygenerator/istiocni/policygenerator.yaml).
 
 Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders with envsubst into a copy of the directory, then build and apply:
 
 ```bash
 render_dir="$(mktemp -d)"
-cp -r samples/policygenerator/. "${render_dir}"/
+cp -r samples/policygenerator/istio/. "${render_dir}"/
 MESH_NAMESPACE=mesh-system MESH_NAME=sample-mesh PLACEMENT_NAME=mesh-placement \
-  envsubst < samples/policygenerator/policygenerator.yaml \
+  envsubst < samples/policygenerator/istio/policygenerator.yaml \
   > "${render_dir}/policygenerator.yaml"
 kustomize build --enable-alpha-plugins "${render_dir}" \
   | kubectl apply -n mesh-system -f -

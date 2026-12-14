@@ -11,9 +11,9 @@ On OpenShift, you'll also explore the mesh in the OpenShift Service Mesh (OSSM) 
 You can [run an interactive demo](#run-the-interactive-demo) or [follow the OpenShift walkthrough](#openshift-walkthrough) at your own pace.
 A local kind demo is also available if you don't have an OpenShift environment.
 
-> **Note:** The walkthrough targets OpenShift and uses `oc` with the OSSM operator policy sample, `samples/operator-policy-ossm.yaml`.
-> The interactive demo runs the equivalent flow on kind with `kubectl` and the Sail operator policy sample, `samples/operator-policy-sail.yaml`, via `make demo-sail`.
-> Both use the same mesh sample, `samples/basic.yaml`.
+> **Note:** The walkthrough targets OpenShift and uses `oc` with the OSSM operator.
+> The interactive demo runs the equivalent flow on kind with `kubectl` and the Sail operator via `make demo-sail`.
+> Both generate their operator policy from `samples/policygenerator/operator/` and apply the same mesh sample, `samples/basic.yaml`.
 
 ## Before you begin
 
@@ -239,17 +239,21 @@ oc --context "$HUB_CONTEXT" apply \
 ### 5. Install the mesh operator
 
 Each mesh member needs the OSSM operator to run Istio.
-Apply an OperatorPolicy on the hub to install it on cluster1 and cluster2.
+Generate its OperatorPolicy on the hub from the [operator bundle](../samples/policygenerator/operator/policygenerator.yaml) to install it on cluster1 and cluster2.
 The policy uses `mesh-placement`, so it will also install the operator when you select cluster3 later.
 See [Install the Service Mesh Operator](operator-installation.md) for governance framework setup, version pinning, and adding clusters later.
 
-Apply the policy and let the operator deploy in the background while you create the mesh.
+Generate the policy and let the operator deploy in the background while you create the mesh.
 Step 7 waits for it to report `Compliant` together with the Istio policies:
 
 ~~~bash
-oc --context "$HUB_CONTEXT" apply \
-  -n "$MESH_NAMESPACE" \
-  -f samples/operator-policy-ossm.yaml
+render_dir=/tmp/mcm-addon-demo/operator
+cp -r samples/policygenerator/operator/. "$render_dir"/
+NAMESPACE="$MESH_NAMESPACE" PLACEMENT_NAME=mesh-placement OPERATOR=ossm \
+  envsubst < samples/policygenerator/operator/policygenerator.yaml \
+  > "$render_dir/policygenerator.yaml"
+kustomize build --enable-alpha-plugins "$render_dir" > "$render_dir/bundle.yaml"
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
 ### 6. Create the mesh
@@ -296,23 +300,27 @@ echo "$CP_NAMESPACE"
 The clusters now have the trust and discovery resources they need.
 Install the Istio components through ACM policies that use the same Placement as the mesh, so they apply to the same selected clusters.
 
-For OpenShift, install [Istio CNI](../samples/policy-istiocni.yaml) first with its own policy:
+For OpenShift, install Istio CNI first with its own policy generated from the [CNI bundle](../samples/policygenerator/istiocni/policygenerator.yaml):
 
 ~~~bash
-CNI_PLACEMENT_NAME=mesh-placement \
-  envsubst < samples/policy-istiocni.yaml | \
-  oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f -
+render_dir=/tmp/mcm-addon-demo/istiocni
+cp -r samples/policygenerator/istiocni/. "$render_dir"/
+NAMESPACE="$MESH_NAMESPACE" PLACEMENT_NAME=mesh-placement \
+  envsubst < samples/policygenerator/istiocni/policygenerator.yaml \
+  > "$render_dir/policygenerator.yaml"
+kustomize build --enable-alpha-plugins "$render_dir" > "$render_dir/bundle.yaml"
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
-Generate the Istio policy with the [PolicyGenerator sample](../samples/policygenerator/policygenerator.yaml), which reads the control plane namespace from the mesh status and resolves each cluster's name and network from hub state.
+Generate the Istio policy with the [PolicyGenerator sample](../samples/policygenerator/istio/policygenerator.yaml), which reads the control plane namespace from the mesh status and resolves each cluster's name and network from hub state.
 Render the config with the mesh values and build the policy bundle.
 The rendered config and bundle stay in the render directory for inspection:
 
 ~~~bash
-render_dir=/tmp/mcm-addon-demo
-cp -r samples/policygenerator/. "$render_dir"/
+render_dir=/tmp/mcm-addon-demo/istio
+cp -r samples/policygenerator/istio/. "$render_dir"/
 MESH_NAMESPACE="$MESH_NAMESPACE" MESH_NAME="$MESH_NAME" PLACEMENT_NAME=mesh-placement \
-  envsubst < samples/policygenerator/policygenerator.yaml \
+  envsubst < samples/policygenerator/istio/policygenerator.yaml \
   > "$render_dir/policygenerator.yaml"
 kustomize build --enable-alpha-plugins "$render_dir" > "$render_dir/bundle.yaml"
 oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"

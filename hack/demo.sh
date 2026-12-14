@@ -22,6 +22,7 @@ MESH_PLACEMENT=mesh-placement
 MESH_NAME=sample-mesh
 MESH_SAMPLE=samples/basic.yaml
 POLICY_RENDER_DIR=/tmp/mcm-addon-demo
+KUBECTL=oc
 CM_NAME=ACM
 OPERATOR_NAME=OSSM
 BOOKINFO_REF="${BOOKINFO_REF:-release-${ISTIO_VERSION%.*}}"
@@ -59,23 +60,12 @@ for index in "${!SPOKE_CLUSTERS[@]}"; do
     KUBECONFIGS["${SPOKE_CLUSTERS[${index}]}"]="${kubeconfig_paths[$((index + 1))]}"
 done
 
-case "${PLATFORM}" in
-    openshift)
-        KUBECTL=oc
-        OPERATOR_POLICY_SAMPLE=samples/operator-policy-ossm.yaml
-        OPERATOR_POLICY_NAME=policy-ossm-operator
-        ;;
-    kind)
-        KUBECTL=kubectl
-        CM_NAME=OCM
-        OPERATOR_NAME=Sail
-        OPERATOR_POLICY_SAMPLE=samples/operator-policy-sail.yaml
-        OPERATOR_POLICY_NAME=policy-sail-operator
-        ;;
-    *)
-        fail "PLATFORM must be openshift or kind"
-        ;;
-esac
+if [[ "${PLATFORM}" == "kind" ]]; then
+    KUBECTL=kubectl
+    CM_NAME=OCM
+    OPERATOR_NAME=Sail
+fi
+OPERATOR_POLICY_NAME="policy-${OPERATOR_NAME,,}-operator"
 
 for tool in "${KUBECTL}" clear envsubst bat yq "${HELM}" "${ISTIOCTL}" "${KUSTOMIZE}"; do
     command -v "${tool}" >/dev/null 2>&1 || fail "required command not found: ${tool}"
@@ -181,26 +171,16 @@ apply_policy() {
     demo_run "${*:3} envsubst < $2 | yq -C . | bat"
 }
 
-install_istio_policy() {
-    demo_comment "Generate the Istio policy using the Policy Generator."
-    demo_comment "Copy the sample so that we can wire it up to deploy with our mesh."
-    demo_run "cp -r samples/policygenerator/. ${POLICY_RENDER_DIR}/"
+install_generated_bundle() {
+    # $1 is the bundle directory under samples/policygenerator, later arguments are env var assignments.
+    local bundle="$1"
+    shift
 
-    demo_comment "Update the Policy Generator copy to use our mesh."
-    demo_run "MESH_NAMESPACE=${MESH_NAMESPACE} MESH_NAME=${MESH_NAME} PLACEMENT_NAME=${MESH_PLACEMENT} envsubst < samples/policygenerator/policygenerator.yaml > ${POLICY_RENDER_DIR}/policygenerator.yaml"
-    demo_run "cat ${POLICY_RENDER_DIR}/policygenerator.yaml"
-    demo_wait
-    demo_comment "It contains the Istio and east-west gateway manifests, which resolve the per-cluster values dynamically through hub templates."
-    demo_run "cat samples/policygenerator/istio-manifests/istio.yaml"
-    demo_run "cat samples/policygenerator/istio-manifests/eastwest-gateway.yaml"
-    demo_wait
-
-    demo_comment <<EOF
-Now, generate the actual policy bundle and deploy it on the hub.
-${CM_NAME}'s policy controller will make sure it's applied on all clusters selected by the placement.
-EOF
-    demo_run "${KUSTOMIZE} build --enable-alpha-plugins ${POLICY_RENDER_DIR} > ${POLICY_RENDER_DIR}/bundle.yaml"
-    run_kubectl hub apply -n "${MESH_NAMESPACE}" -f "${POLICY_RENDER_DIR}/bundle.yaml"
+    demo_run "cp -r samples/policygenerator/${bundle}/. ${POLICY_RENDER_DIR}/${bundle}/"
+    demo_run "${*} envsubst < samples/policygenerator/${bundle}/policygenerator.yaml > ${POLICY_RENDER_DIR}/${bundle}/policygenerator.yaml"
+    demo_run "cat ${POLICY_RENDER_DIR}/${bundle}/policygenerator.yaml"
+    demo_run "${KUSTOMIZE} build --enable-alpha-plugins ${POLICY_RENDER_DIR}/${bundle} > ${POLICY_RENDER_DIR}/${bundle}/bundle.yaml"
+    run_kubectl hub apply -n "${MESH_NAMESPACE}" -f "${POLICY_RENDER_DIR}/${bundle}/bundle.yaml"
 }
 
 run_istioctl_remote_clusters() {
@@ -411,12 +391,12 @@ demo_wait
 demo_title "Step 5: Installing the mesh operator"
 demo_comment <<EOF
 The ${OPERATOR_NAME} operator is a prerequisite for deploying the Istio control planes.
-We'll install it using an OperatorPolicy, referencing the Placement we just created.
+We'll install it using an OperatorPolicy generated from the PolicyGenerator sample, referencing the Placement we just created.
 
-Apply the OperatorPolicy.
+Generate and apply the operator policy.
 EOF
 INSTALLED_POLICIES=("${OPERATOR_POLICY_NAME}")
-run_kubectl_apply hub "${OPERATOR_POLICY_SAMPLE}" -n "${MESH_NAMESPACE}"
+install_generated_bundle operator "NAMESPACE=${MESH_NAMESPACE} PLACEMENT_NAME=${MESH_PLACEMENT} OPERATOR=${OPERATOR_NAME,,}"
 demo_comment "The operator now deploys on the spokes in the background while we set up the mesh."
 demo_wait
 
@@ -446,11 +426,19 @@ Now we'll install the Istio components through ${CM_NAME} policies.
 We set the policies to use the same Placement as the mesh, so they apply to the same selected clusters.
 EOF
 if [[ "${PLATFORM}" == "openshift" ]]; then
-    demo_comment "Install Istio CNI, a cluster-level prerequisite, with its own policy."
+    demo_comment "Install Istio CNI, a cluster-level prerequisite, with its own generated policy."
     INSTALLED_POLICIES+=("policy-istiocni")
-    apply_policy hub samples/policy-istiocni.yaml "CNI_PLACEMENT_NAME=${MESH_PLACEMENT}"
+    install_generated_bundle istiocni "NAMESPACE=${MESH_NAMESPACE} PLACEMENT_NAME=${MESH_PLACEMENT}"
 fi
-install_istio_policy
+demo_comment <<EOF
+Generate the Istio control plane policy with the Policy Generator, wired to our mesh.
+${CM_NAME}'s policy controller applies it on all clusters selected by the placement.
+EOF
+install_generated_bundle istio "MESH_NAMESPACE=${MESH_NAMESPACE} MESH_NAME=${MESH_NAME} PLACEMENT_NAME=${MESH_PLACEMENT}"
+demo_comment "Its manifests resolve the control plane namespace and each cluster's values dynamically through hub templates."
+demo_run "cat ${POLICY_RENDER_DIR}/istio/manifests/istio.yaml"
+demo_run "cat ${POLICY_RENDER_DIR}/istio/manifests/eastwest-gateway.yaml"
+demo_wait
 demo_comment <<EOF
 The operator has been deploying in the background.
 The Istio policy applies the control plane as soon as the operator is ready.

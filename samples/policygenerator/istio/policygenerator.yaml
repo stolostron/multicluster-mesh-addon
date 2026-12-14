@@ -31,5 +31,5 @@ policyDefaults:
 policies:
   - name: policy-istio
     manifests:
-      - path: istio-manifests/istio.yaml
-      - path: istio-manifests/eastwest-gateway.yaml
+      - path: manifests/istio.yaml
+      - path: manifests/eastwest-gateway.yaml

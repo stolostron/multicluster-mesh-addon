@@ -30,18 +30,21 @@ The templates use the root Policy's namespace and mesh-name label. The Policy mu
 
 ## Sample directory structure
 
-The `samples/policygenerator/` directory provides a working example:
+The `samples/policygenerator/` directory provides three bundles, one per policy it generates:
 
 ```
 samples/policygenerator/
-  kustomization.yaml           # references policygenerator.yaml as a generator
-  policygenerator.yaml         # PolicyGenerator CR defining policies and manifests
-  istio-manifests/
-    istio.yaml                 # Istio CR with hub templates
-    eastwest-gateway.yaml      # Gateway with hub templates
+  istio/                       # Istio control plane bundle, per mesh
+    kustomization.yaml         # references policygenerator.yaml as a generator
+    policygenerator.yaml       # PolicyGenerator CR defining policies and manifests
+    manifests/
+      istio.yaml               # Istio CR with hub templates
+      eastwest-gateway.yaml    # Gateway with hub templates
+  operator/                    # operator policy bundle, OPERATOR=sail or ossm
+  istiocni/                    # IstioCNI policy bundle, OpenShift and ambient
 ```
 
-> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately using the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample with a Placement covering all clusters that need CNI.
+> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately with the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample or the [istiocni bundle](../samples/policygenerator/istiocni/policygenerator.yaml), with a Placement covering all clusters that need CNI.
 
 When CNI is used, wait for the CNI policy to report `Compliant` before deploying mesh workloads.
 This includes checking that `IstioCNI/default` reports `Ready=True`.
@@ -49,15 +52,15 @@ See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the app
 
 ## Build and apply
 
-Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders in `policygenerator.yaml` with envsubst into a copy of the sample directory, so the manifest paths referenced by the config travel with it, then build and apply:
+Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders in `policygenerator.yaml` with envsubst into a copy of the bundle directory, so the manifest paths referenced by the config travel with it, then build and apply:
 
 ```bash
 export MESH_NAMESPACE=mesh-system
 export MESH_NAME=sample-mesh
 export PLACEMENT_NAME=mesh-placement
 render_dir="$(mktemp -d)"
-cp -r samples/policygenerator/. "${render_dir}"/
-envsubst < samples/policygenerator/policygenerator.yaml \
+cp -r samples/policygenerator/istio/. "${render_dir}"/
+envsubst < samples/policygenerator/istio/policygenerator.yaml \
   > "${render_dir}/policygenerator.yaml"
 kustomize build --enable-alpha-plugins "${render_dir}" \
   | kubectl apply -n "$MESH_NAMESPACE" -f -
@@ -90,20 +93,20 @@ The generated ConfigurationPolicy names also derive from `policies[].name`, so u
 Unique names separate hub resources and the generated templates, not the Istio objects themselves.
 If meshes select the same spoke, additional Istio configuration is required as described in [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
 
-Copy the `samples/policygenerator/` directory for each environment and render the placeholders in its `policygenerator.yaml` with envsubst:
+Copy the `samples/policygenerator/istio/` directory for each environment and render the placeholders in its `policygenerator.yaml` with envsubst:
 
 ```
 my-mesh-config/
   production/
     kustomization.yaml
     policygenerator.yaml         # production namespace, Placement, and mesh-name label
-    istio-manifests/
+    manifests/
       istio.yaml
       eastwest-gateway.yaml
   staging/
     kustomization.yaml
     policygenerator.yaml         # staging namespace, Placement, and mesh-name label
-    istio-manifests/
+    manifests/
       istio.yaml
       eastwest-gateway.yaml
 ```
