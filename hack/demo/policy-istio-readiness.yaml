@@ -4,6 +4,8 @@ apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
   name: policy-istio-readiness
+  labels:
+    mesh.open-cluster-management.io/mesh-name: ${MESH_NAME}
 spec:
   remediationAction: inform
   disabled: false
@@ -42,7 +44,7 @@ spec:
                 kind: Gateway
                 metadata:
                   name: eastwestgateway
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "${MESH_NAME}").status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
                 status:
                   conditions:
                     - type: Programmed

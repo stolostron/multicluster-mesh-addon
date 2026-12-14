@@ -19,6 +19,8 @@ read -r -a SPOKE_CLUSTERS <<< "${SPOKE_CLUSTERS}"
 
 MESH_NAMESPACE=mesh-system
 MESH_PLACEMENT=mesh-placement
+MESH_NAME=sample-mesh
+MESH_SAMPLE=samples/basic.yaml
 POLICY_RENDER_DIR=/tmp/mcm-addon-demo
 CM_NAME=ACM
 OPERATOR_NAME=OSSM
@@ -60,8 +62,6 @@ done
 case "${PLATFORM}" in
     openshift)
         KUBECTL=oc
-        MESH_NAME=openshift-mesh
-        MESH_SAMPLE=samples/openshift.yaml
         OPERATOR_POLICY_SAMPLE=samples/operator-policy-ossm.yaml
         OPERATOR_POLICY_NAME=policy-ossm-operator
         ;;
@@ -69,8 +69,6 @@ case "${PLATFORM}" in
         KUBECTL=kubectl
         CM_NAME=OCM
         OPERATOR_NAME=Sail
-        MESH_NAME=basic-mesh
-        MESH_SAMPLE=samples/basic.yaml
         OPERATOR_POLICY_SAMPLE=samples/operator-policy-sail.yaml
         OPERATOR_POLICY_NAME=policy-sail-operator
         ;;
@@ -602,7 +600,7 @@ else
     demo_comment <<EOF
 When you're ready to clean up:
 - Delete the bookinfo namespace on each spoke.
-- Delete the ${MESH_NAMESPACE} namespace on the hub, which cleans up the mesh, including Istio and IstioCNI, from the spokes.
+- Delete the ${MESH_NAMESPACE} namespace on the hub; the mesh finalizer and policy pruning clean up the spokes, including Istio and IstioCNI, asynchronously.
 - Remove mesh-demo labels and restore the clusters' original network labels.
 - Delete ${POLICY_RENDER_DIR}, containing the Istio policy generator and bundle.
 

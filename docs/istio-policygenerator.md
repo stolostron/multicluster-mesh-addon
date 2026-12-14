@@ -53,7 +53,7 @@ Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders in `
 
 ```bash
 export MESH_NAMESPACE=mesh-system
-export MESH_NAME=basic-mesh
+export MESH_NAME=sample-mesh
 export PLACEMENT_NAME=mesh-placement
 render_dir="$(mktemp -d)"
 cp -r samples/policygenerator/. "${render_dir}"/
@@ -84,9 +84,10 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 PolicyGenerator requires all manifest paths to be within the build directory tree.
 Render each environment's namespace, Placement, and mesh-name label into its copy of `policygenerator.yaml` with envsubst. The Istio manifests read the namespace and mesh name from the generated policy's metadata.
 
-If multiple meshes share a hub namespace, set `policies[].name` to a unique value for each mesh, for example `policy-istio-basic-mesh`.
+If multiple meshes share a hub namespace, set `policies[].name` to a unique value for each mesh, for example `policy-istio-sample-mesh`.
 In a single-policy build the PlacementBinding name derives from the policy name, so unique policy names also keep the bindings unique.
-Unique names only separate hub resources.
+The generated ConfigurationPolicy names also derive from `policies[].name`, so unique policy names keep the templates distinct on a spoke the meshes share.
+Unique names separate hub resources and the generated templates, not the Istio objects themselves.
 If meshes select the same spoke, additional Istio configuration is required as described in [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
 
 Copy the `samples/policygenerator/` directory for each environment and render the placeholders in its `policygenerator.yaml` with envsubst:

@@ -9,8 +9,7 @@ The Istio installation samples configure sidecar mode only. For ambient mode, se
 | Manifest | Use when |
 |----------|----------|
 | [cert-manager-issuer.yaml](cert-manager-issuer.yaml) | Self-signed trust chain for testing |
-| [openshift.yaml](openshift.yaml) | OpenShift mesh (after OSSM operator is installed) |
-| [basic.yaml](basic.yaml) | kind / vanilla Kubernetes mesh (after Sail operator is installed) |
+| [basic.yaml](basic.yaml) | Minimal mesh for any platform (after the Sail or OSSM operator is installed) |
 | [complete.yaml](complete.yaml) | Fully annotated field reference |
 
 Apply hub samples on the hub cluster in your mesh namespace (for example `mesh-system`).
@@ -75,7 +74,7 @@ Render the `MESH_NAMESPACE`, `MESH_NAME`, and `PLACEMENT_NAME` placeholders with
 ```bash
 render_dir="$(mktemp -d)"
 cp -r samples/policygenerator/. "${render_dir}"/
-MESH_NAMESPACE=mesh-system MESH_NAME=basic-mesh PLACEMENT_NAME=mesh-placement \
+MESH_NAMESPACE=mesh-system MESH_NAME=sample-mesh PLACEMENT_NAME=mesh-placement \
   envsubst < samples/policygenerator/policygenerator.yaml \
   > "${render_dir}/policygenerator.yaml"
 kustomize build --enable-alpha-plugins "${render_dir}" \

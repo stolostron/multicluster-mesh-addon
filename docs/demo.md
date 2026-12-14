@@ -11,8 +11,9 @@ On OpenShift, you'll also explore the mesh in the OpenShift Service Mesh (OSSM) 
 You can [run an interactive demo](#run-the-interactive-demo) or [follow the OpenShift walkthrough](#openshift-walkthrough) at your own pace.
 A local kind demo is also available if you don't have an OpenShift environment.
 
-> **Note:** The walkthrough targets OpenShift and uses `oc` with the OpenShift samples, `samples/openshift.yaml` and `samples/operator-policy-ossm.yaml`.
-> The interactive demo runs the equivalent flow on kind with `kubectl`, `samples/basic.yaml`, and `samples/operator-policy-sail.yaml` via `make demo-sail`.
+> **Note:** The walkthrough targets OpenShift and uses `oc` with the OSSM operator policy sample, `samples/operator-policy-ossm.yaml`.
+> The interactive demo runs the equivalent flow on kind with `kubectl` and the Sail operator policy sample, `samples/operator-policy-sail.yaml`, via `make demo-sail`.
+> Both use the same mesh sample, `samples/basic.yaml`.
 
 ## Before you begin
 
@@ -88,7 +89,7 @@ Follow these steps using your [OpenShift environment](#using-an-existing-openshi
 Set the kubeconfig contexts and managed-cluster names for your environment.
 The hub context connects to ACM; the spoke contexts connect to the clusters that will join the mesh.
 The `CLUSTER_A`, `CLUSTER_B`, and `CLUSTER_C` values are the managed-cluster names shown in ACM.
-Keep `mesh-system` and `openshift-mesh` as shown, because the sample manifests use those names.
+Keep `mesh-system` and `sample-mesh` as shown, because the sample manifests use those names.
 
 ~~~bash
 export HUB_CONTEXT=acm-hub
@@ -101,7 +102,7 @@ export CLUSTER_B=cluster2
 export CLUSTER_C=cluster3
 
 export MESH_NAMESPACE=mesh-system
-export MESH_NAME=openshift-mesh
+export MESH_NAME=sample-mesh
 ~~~
 
 ### 1. Prepare the hub and gateways
@@ -134,7 +135,7 @@ oc --context "$HUB_CONTEXT" patch clustermanager cluster-manager \
 
 Next, prepare the spokes for the gateways that will carry traffic between their networks.
 These gateways use Gateway API resources.
-If your spokes already provide Gateway API, skip this block, since the server-side apply replaces existing CRDs.
+If your spokes already provide Gateway API, skip this block; the server-side apply below would replace those CRDs with the pinned v1.6.0 version.
 Otherwise, install the CRDs:
 
 ~~~bash
@@ -254,12 +255,12 @@ oc --context "$HUB_CONTEXT" apply \
 ### 6. Create the mesh
 
 Create a MultiClusterMesh on the hub to begin preparing the two clusters.
-The [OpenShift sample](../samples/openshift.yaml) references the Placement and certificate issuer you created earlier:
+The [mesh sample](../samples/basic.yaml) references the Placement and certificate issuer you created earlier:
 
 ~~~bash
 oc --context "$HUB_CONTEXT" apply \
   -n "$MESH_NAMESPACE" \
-  -f samples/openshift.yaml
+  -f samples/basic.yaml
 
 oc --context "$HUB_CONTEXT" wait \
   --for=condition=Ready=True \
@@ -340,7 +341,6 @@ oc --context "$HUB_CONTEXT" wait \
   policy/policy-istio-readiness -n "$MESH_NAMESPACE" --timeout=5m
 ~~~
 
-For direct spoke access instead of policies, see [Configure Istio (Manual)](istio-manual.md).
 For pre-built policies without build tools, see [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
 
 With the control planes running, use `istioctl` to see whether each cluster has connected to its peer:
@@ -617,8 +617,8 @@ done
 ~~~
 
 Then delete the demo namespace on the hub.
-The mesh finishes its spoke cleanup before the namespace goes, and pruning removes the Istio and IstioCNI resources from the spokes.
-Pruning runs asynchronously, so allow time for those resources to disappear:
+The mesh finalizer deletes its ManifestWorks and ManagedServiceAccounts, and policy pruning removes the Istio and IstioCNI resources from the spokes.
+Spoke cleanup and pruning run asynchronously, so allow time for those resources to disappear:
 
 ~~~bash
 oc --context "$HUB_CONTEXT" delete namespace "$MESH_NAMESPACE"
