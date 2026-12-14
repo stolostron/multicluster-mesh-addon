@@ -71,7 +71,7 @@ var _ = Describe("Controller health", func() {
 
 var _ = Describe("MultiClusterMesh lifecycle", Ordered, func() {
 	const (
-		clusterSet    = "mesh-cluster-set"
+		clusterSet    = "mesh-clusters"
 		placementName = "test-mesh-placement"
 	)
 
