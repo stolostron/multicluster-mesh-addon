@@ -15,7 +15,7 @@ When the addon manages trust, the policy samples supplied in this repository wai
 - [Architecture](docs/architecture.md) - How the addon works
 - [User Guide](docs/user-guide.md) - Detailed setup walkthrough with explanations
 - [Install the Service Mesh Operator](docs/operator-installation.md) - Install Sail or OSSM using OperatorPolicy
-- [Configure Istio with PolicyGenerator](docs/istio-policygenerator.md) - Generate ACM policies from Istio manifests with Kustomize
+- [Configure Istio with PolicyGenerator](docs/istio-policygenerator.md) - Generate the operator, IstioCNI, and Istio control plane policies with Kustomize
 - [OCP ACM and OSSM Demo](docs/demo.md) - Manual customer demo walkthrough
 - [API Reference](docs/api-reference.md) - `MultiClusterMesh` CRD fields and examples
 - [Troubleshooting](docs/troubleshooting.md) - Common issues and resolutions

@@ -1,0 +1,49 @@
+# Generates the Istio control plane policy (policy-istio) with hub templates.
+# See samples/policygenerator/README.md for the common setup and the full build procedure.
+#
+# The generated policy includes an inform cacerts check and makes the Istio CR and gateway wait until Secret/cacerts exists.
+# This is only for meshes with addon-managed trust.
+# Without trust, remove the cacerts manifest below.
+# orderManifests chains the generated templates: cacerts, then Istio, then gateway.
+#
+# The manifests create the cluster-scoped Istio/default resource, so the bundle serves one mesh per spoke.
+#
+# IstioCNI (OpenShift/ambient) is a cluster-level prerequisite and should be managed separately.
+# See samples/policygenerator/istiocni/.
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: istio-control-plane
+placementBindingDefaults:
+  name: binding-istio
+policyDefaults:
+  namespace: mesh-system
+  policyLabels:
+    mesh.open-cluster-management.io/mesh-name: sample-mesh
+  remediationAction: enforce
+  severity: medium
+  pruneObjectBehavior: DeleteIfCreated
+  placement:
+    placementName: mesh-placement
+policies:
+  - name: policy-istio
+    consolidateManifests: false
+    orderManifests: true
+    manifests:
+      - path: manifests/cacerts.yaml
+        remediationAction: inform
+        evaluationInterval:
+          compliant: never
+          noncompliant: watch
+        pruneObjectBehavior: None
+      - path: manifests/istio.yaml
+        remediationAction: enforce
+        pruneObjectBehavior: DeleteIfCreated
+      - path: manifests/eastwest-gateway.yaml
+        remediationAction: enforce
+        pruneObjectBehavior: DeleteIfCreated
+  - name: policy-istio-readiness
+    remediationAction: inform
+    manifests:
+      - path: manifests/istio-ready.yaml
+      - path: manifests/eastwest-gateway-ready.yaml
