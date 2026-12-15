@@ -24,9 +24,9 @@ Run all commands from the root of a local checkout of this repository.
 
 | How you run the demo | Tools you need on your workstation |
 | --- | --- |
-| Interactive demo on OpenShift | Bash 4 or newer, Go, `make`, `oc`, `envsubst`, `yq`, and `bat` |
-| Interactive demo on kind | Bash 4 or newer, Go, `make`, `kubectl`, `envsubst`, `yq`, `bat`, and Docker or Podman |
-| OpenShift walkthrough by hand | Bash 4 or newer, `oc`, Helm, `istioctl`, `envsubst`, `yq`, `kustomize`, and the [PolicyGenerator Kustomize plugin](istio-policygenerator.md#prerequisites) |
+| Interactive demo on OpenShift | Bash 4 or newer, Go, `make`, `oc`, `yq`, and `bat` |
+| Interactive demo on kind | Bash 4 or newer, Go, `make`, `kubectl`, `yq`, `bat`, and Docker or Podman |
+| OpenShift walkthrough by hand | Bash 4 or newer, `oc`, Helm, `istioctl`, `yq`, `kustomize`, and the [PolicyGenerator Kustomize plugin](istio-policygenerator.md#prerequisites) |
 
 For either interactive demo, use the Go version specified in [go.mod](../go.mod).
 
@@ -299,22 +299,16 @@ Install the Istio components through ACM policies that use the same Placement as
 For OpenShift, install [Istio CNI](../samples/policy-istiocni.yaml) first with its own policy:
 
 ~~~bash
-CNI_PLACEMENT_NAME=mesh-placement \
-  envsubst < samples/policy-istiocni.yaml | \
-  oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f -
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f samples/policy-istiocni.yaml
 ~~~
 
 Generate the Istio policy with the [PolicyGenerator sample](../samples/policygenerator/policygenerator.yaml), which reads the control plane namespace from the mesh status and resolves each cluster's name and network from hub state.
-Render the config with the mesh values and build the policy bundle.
-The rendered config and bundle stay in the render directory for inspection:
+Build the sample and apply the bundle.
+The built bundle stays in the render directory for inspection:
 
 ~~~bash
 render_dir=/tmp/mcm-addon-demo
-cp -r samples/policygenerator/. "$render_dir"/
-MESH_NAMESPACE="$MESH_NAMESPACE" MESH_NAME="$MESH_NAME" PLACEMENT_NAME=mesh-placement \
-  envsubst < samples/policygenerator/policygenerator.yaml \
-  > "$render_dir/policygenerator.yaml"
-kustomize build --enable-alpha-plugins "$render_dir" > "$render_dir/bundle.yaml"
+kustomize build --enable-alpha-plugins samples/policygenerator > "$render_dir/bundle.yaml"
 oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
@@ -322,9 +316,7 @@ The operator has been deploying in the background since step 5, and the Istio po
 Apply a small readiness policy that inform-checks the Istio `Ready` condition and the east-west gateway's `Programmed` status, so its `Compliant` means the control planes are up and the gateways are programmed:
 
 ~~~bash
-MESH_NAME="$MESH_NAME" PLACEMENT_NAME=mesh-placement \
-  envsubst < hack/demo/policy-istio-readiness.yaml | \
-  oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f -
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f hack/demo/policy-istio-readiness.yaml
 ~~~
 
 Wait for the operator, CNI, and readiness policies to report `Compliant`:
@@ -635,7 +627,7 @@ for CLUSTER in "$CLUSTER_A" "$CLUSTER_B" "$CLUSTER_C"; do
 done
 ~~~
 
-Finally, remove the rendered policy bundle:
+Finally, remove the built policy bundle:
 
 ~~~bash
 rm -rf /tmp/mcm-addon-demo

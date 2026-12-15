@@ -40,7 +40,7 @@ make demo-dev-env
 make demo-sail
 ```
 
-Clean up the three-spoke environment and the rendered policy bundle in `/tmp/mcm-addon-demo` with:
+Clean up the three-spoke environment and the built policy bundle in `/tmp/mcm-addon-demo` with:
 
 ```bash
 make demo-dev-clean

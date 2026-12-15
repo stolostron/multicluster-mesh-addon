@@ -4,9 +4,9 @@
 # Before building, install the PolicyGenerator Kustomize plugin.
 # See docs/istio-policygenerator.md#prerequisites for installation instructions.
 #
-# Render the MESH_NAMESPACE, MESH_NAME, and PLACEMENT_NAME placeholders with
-# envsubst into a copy of this directory (PLACEMENT_NAME is spec.placementRef.name
-# on the MultiClusterMesh), then build and apply.
+# The sample targets the mesh-system namespace, the sample-mesh mesh, and the
+# mesh-placement Placement (spec.placementRef.name on the MultiClusterMesh).
+# Copy the directory and edit those values for a different setup.
 # See docs/istio-policygenerator.md#build-and-apply for the full procedure.
 #
 # The Istio manifests create the cluster-scoped Istio/default resource.
@@ -20,14 +20,14 @@ kind: PolicyGenerator
 metadata:
   name: istio-control-plane
 policyDefaults:
-  namespace: ${MESH_NAMESPACE}
+  namespace: mesh-system
   policyLabels:
-    mesh.open-cluster-management.io/mesh-name: ${MESH_NAME}
+    mesh.open-cluster-management.io/mesh-name: sample-mesh
   remediationAction: enforce
   severity: medium
   pruneObjectBehavior: DeleteIfCreated
   placement:
-    placementName: ${PLACEMENT_NAME}
+    placementName: mesh-placement
 policies:
   - name: policy-istio
     manifests:

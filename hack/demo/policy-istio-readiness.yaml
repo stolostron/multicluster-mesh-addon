@@ -5,7 +5,7 @@ kind: Policy
 metadata:
   name: policy-istio-readiness
   labels:
-    mesh.open-cluster-management.io/mesh-name: ${MESH_NAME}
+    mesh.open-cluster-management.io/mesh-name: sample-mesh
 spec:
   remediationAction: inform
   disabled: false
@@ -57,7 +57,7 @@ metadata:
 placementRef:
   apiGroup: cluster.open-cluster-management.io
   kind: Placement
-  name: ${PLACEMENT_NAME}
+  name: mesh-placement
 subjects:
   - apiGroup: policy.open-cluster-management.io
     kind: Policy

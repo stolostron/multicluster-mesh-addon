@@ -1,5 +1,5 @@
 # Istio control plane with hub templates.
-# The hub templates resolve the per-cluster values from the rendered policy's metadata and the cluster's labels.
+# The hub templates resolve the per-cluster values from the policy's metadata and the cluster's labels.
 #
 # This sample configures sidecar mode only. For ambient mode, see
 # docs/user-guide.md#customize-istio.

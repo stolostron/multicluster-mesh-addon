@@ -18,10 +18,10 @@ read -r -a SPOKE_CLUSTERS <<< "${SPOKE_CLUSTERS}"
 ((${#SPOKE_CLUSTERS[@]} == 3)) || fail "SPOKE_CLUSTERS must contain three cluster names"
 
 MESH_NAMESPACE=mesh-system
-MESH_PLACEMENT=mesh-placement
 MESH_NAME=sample-mesh
 MESH_SAMPLE=samples/basic.yaml
 POLICY_RENDER_DIR=/tmp/mcm-addon-demo
+mkdir -p "${POLICY_RENDER_DIR}"
 CM_NAME=ACM
 OPERATOR_NAME=OSSM
 BOOKINFO_REF="${BOOKINFO_REF:-release-${ISTIO_VERSION%.*}}"
@@ -77,7 +77,7 @@ case "${PLATFORM}" in
         ;;
 esac
 
-for tool in "${KUBECTL}" clear envsubst bat yq "${HELM}" "${ISTIOCTL}" "${KUSTOMIZE}"; do
+for tool in "${KUBECTL}" clear bat yq "${HELM}" "${ISTIOCTL}" "${KUSTOMIZE}"; do
     command -v "${tool}" >/dev/null 2>&1 || fail "required command not found: ${tool}"
 done
 policy_generator_home="${KUSTOMIZE_PLUGIN_HOME:-${HOME}/.config/kustomize/plugin}"
@@ -174,21 +174,9 @@ run_helm() {
     demo_run "${HELM}" --kubeconfig "${KUBECONFIGS[hub]}" "$@"
 }
 
-apply_policy() {
-    # $1 is the cluster, $2 is the manifest, and later arguments are env var assignments.
-    # Raw policy manifests carry no namespace, so apply them into the mesh namespace.
-    demo_run "${*:3} envsubst < $2 | ${KUBECTL} --kubeconfig ${KUBECONFIGS[$1]} apply -n ${MESH_NAMESPACE} -f -"
-    demo_run "${*:3} envsubst < $2 | yq -C . | bat"
-}
-
 install_istio_policy() {
-    demo_comment "Generate the Istio policy using the Policy Generator."
-    demo_comment "Copy the sample so that we can wire it up to deploy with our mesh."
-    demo_run "cp -r samples/policygenerator/. ${POLICY_RENDER_DIR}/"
-
-    demo_comment "Update the Policy Generator copy to use our mesh."
-    demo_run "MESH_NAMESPACE=${MESH_NAMESPACE} MESH_NAME=${MESH_NAME} PLACEMENT_NAME=${MESH_PLACEMENT} envsubst < samples/policygenerator/policygenerator.yaml > ${POLICY_RENDER_DIR}/policygenerator.yaml"
-    demo_run "cat ${POLICY_RENDER_DIR}/policygenerator.yaml"
+    demo_comment "Generate the Istio policy using the Policy Generator, configured for our mesh."
+    demo_run "cat samples/policygenerator/policygenerator.yaml"
     demo_wait
     demo_comment "It contains the Istio and east-west gateway manifests, which resolve the per-cluster values dynamically through hub templates."
     demo_run "cat samples/policygenerator/istio-manifests/istio.yaml"
@@ -199,7 +187,7 @@ install_istio_policy() {
 Now, generate the actual policy bundle and deploy it on the hub.
 ${CM_NAME}'s policy controller will make sure it's applied on all clusters selected by the placement.
 EOF
-    demo_run "${KUSTOMIZE} build --enable-alpha-plugins ${POLICY_RENDER_DIR} > ${POLICY_RENDER_DIR}/bundle.yaml"
+    demo_run "${KUSTOMIZE} build --enable-alpha-plugins samples/policygenerator > ${POLICY_RENDER_DIR}/bundle.yaml"
     run_kubectl hub apply -n "${MESH_NAMESPACE}" -f "${POLICY_RENDER_DIR}/bundle.yaml"
 }
 
@@ -443,12 +431,12 @@ demo_title "Step 7: Deploying Istio"
 demo_comment <<EOF
 The add-on has finished preparing the clusters.
 Now we'll install the Istio components through ${CM_NAME} policies.
-We set the policies to use the same Placement as the mesh, so they apply to the same selected clusters.
+The policies use the same Placement as the mesh, so they apply to the same selected clusters.
 EOF
 if [[ "${PLATFORM}" == "openshift" ]]; then
     demo_comment "Install Istio CNI, a cluster-level prerequisite, with its own policy."
     INSTALLED_POLICIES+=("policy-istiocni")
-    apply_policy hub samples/policy-istiocni.yaml "CNI_PLACEMENT_NAME=${MESH_PLACEMENT}"
+    run_kubectl_apply hub samples/policy-istiocni.yaml -n "${MESH_NAMESPACE}"
 fi
 install_istio_policy
 demo_comment <<EOF
@@ -458,8 +446,7 @@ The Istio policy applies the control plane as soon as the operator is ready.
 Apply a readiness policy that will help us track when the control planes and east-west gateways are up.
 EOF
 INSTALLED_POLICIES+=("policy-istio-readiness")
-apply_policy hub hack/demo/policy-istio-readiness.yaml \
-    "MESH_NAME=${MESH_NAME} PLACEMENT_NAME=${MESH_PLACEMENT}"
+run_kubectl_apply hub hack/demo/policy-istio-readiness.yaml -n "${MESH_NAMESPACE}"
 for policy in "${INSTALLED_POLICIES[@]}"; do
     demo_comment "Wait for ${policy} to become Compliant."
     DEMO_COMMAND_PAUSE=0 run_kubectl hub wait --for="'jsonpath={.status.compliant}'=Compliant" \
@@ -602,7 +589,7 @@ When you're ready to clean up:
 - Delete the bookinfo namespace on each spoke.
 - Delete the ${MESH_NAMESPACE} namespace on the hub; the mesh finalizer and policy pruning clean up the spokes, including Istio and IstioCNI, asynchronously.
 - Remove mesh-demo labels and restore the clusters' original network labels.
-- Delete ${POLICY_RENDER_DIR}, containing the Istio policy generator and bundle.
+- Delete ${POLICY_RENDER_DIR}, containing the built Istio policy bundle.
 
 The add-on and the operators stay installed.
 EOF
