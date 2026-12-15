@@ -308,6 +308,7 @@ The built bundle stays in the render directory for inspection:
 
 ~~~bash
 render_dir=/tmp/mcm-addon-demo
+mkdir -p "$render_dir"
 kustomize build --enable-alpha-plugins samples/policygenerator > "$render_dir/bundle.yaml"
 oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~

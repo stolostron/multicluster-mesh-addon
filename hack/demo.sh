@@ -439,14 +439,13 @@ if [[ "${PLATFORM}" == "openshift" ]]; then
     run_kubectl_apply hub samples/policy-istiocni.yaml -n "${MESH_NAMESPACE}"
 fi
 install_istio_policy
+demo_comment "Apply a readiness policy that will help us track when the control planes and east-west gateways are up."
+INSTALLED_POLICIES+=("policy-istio-readiness")
+run_kubectl_apply hub hack/demo/policy-istio-readiness.yaml -n "${MESH_NAMESPACE}"
 demo_comment <<EOF
 The operator has been deploying in the background.
 The Istio policy applies the control plane as soon as the operator is ready.
-
-Apply a readiness policy that will help us track when the control planes and east-west gateways are up.
 EOF
-INSTALLED_POLICIES+=("policy-istio-readiness")
-run_kubectl_apply hub hack/demo/policy-istio-readiness.yaml -n "${MESH_NAMESPACE}"
 for policy in "${INSTALLED_POLICIES[@]}"; do
     demo_comment "Wait for ${policy} to become Compliant."
     DEMO_COMMAND_PAUSE=0 run_kubectl hub wait --for="'jsonpath={.status.compliant}'=Compliant" \

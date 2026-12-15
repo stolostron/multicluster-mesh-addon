@@ -61,14 +61,14 @@ For additional Istio settings and the sample file to edit, see [Customize Istio]
 Check the generated policies:
 
 ```bash
-kubectl get policy -n "$MESH_NAMESPACE"
+kubectl get policy -n mesh-system
 ```
 
 Wait for compliance:
 
 ```bash
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
-  policy/policy-istio -n "$MESH_NAMESPACE" --timeout=15m
+  policy/policy-istio -n mesh-system --timeout=15m
 ```
 
 ## Per-environment customization
@@ -117,8 +117,8 @@ See the [ACM PolicyGenerator documentation][PolicyGenerator] and [managing clust
 Delete the generated policy and its binding on the hub. Use the namespace configured in `policyDefaults.namespace`. If you changed the generated resource names, use those names instead:
 
 ```bash
-kubectl delete policy policy-istio -n "$MESH_NAMESPACE"
-kubectl delete placementbinding binding-policy-istio -n "$MESH_NAMESPACE"
+kubectl delete policy policy-istio -n mesh-system
+kubectl delete placementbinding binding-policy-istio -n mesh-system
 ```
 
 The generated policy sets `pruneObjectBehavior: DeleteIfCreated`.
