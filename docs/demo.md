@@ -668,6 +668,6 @@ done
 ## References
 
 - [User Guide](user-guide.md)
-- [OpenShift cert-manager Operator installation](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/security_and_compliance/cert-manager-operator-for-red-hat-openshift)
+- [OpenShift cert-manager Operator installation](https://docs.redhat.com/en/documentation/red_hat_openshift/latest/secure-cert_manager_operator_install_con)
 - [Fleet Service Mesh dev preview guide](https://github.com/kiali/openshift-servicemesh-plugin/blob/main/docs/fleet-mesh/DEV-PREVIEW-GUIDE.md)
 - [Bookinfo application](https://istio.io/latest/docs/examples/bookinfo/)
