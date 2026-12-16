@@ -69,6 +69,8 @@ deps: go.mod go.sum
 	go mod download
 	go mod verify
 
+##@ Code Generation
+
 .PHONY: fmt
 fmt: ## Format Go code
 	gofmt -s -w $$(git ls-files '*.go')
@@ -94,6 +96,8 @@ gen-chart: ## Update Chart.yaml and values.yaml with VERSION
 
 .PHONY: gen
 gen: gen-code gen-crds gen-rbac gen-chart ## Generate code, CRDs, and RBAC; update chart versions and image tag
+
+##@ Verification
 
 .PHONY: verify-gen
 verify-gen: gen ## Verify generated files are up to date
@@ -134,6 +138,8 @@ verify-istio-reader-rbac: ## Verify istio-reader ClusterRole/ClusterRoleBinding 
 .PHONY: golangci-lint
 golangci-lint: ## Run golangci-lint
 	$(GOLANGCI_LINT) run --timeout=5m ./...
+
+##@ Testing
 
 .PHONY: test
 test: ## Run unit tests
@@ -201,6 +207,8 @@ test-e2e-multicluster: test-e2e-multicluster-prereqs ## Run multi-primary e2e te
 	go run github.com/onsi/ginkgo/v2/ginkgo -v --fail-fast --tags=e2e_multicluster --timeout=20m \
 		./test/e2e/...
 
+##@ Build
+
 .PHONY: build
 build: $(BIN_DIR) ## Build addon binary
 	CGO_ENABLED=0 go build $(GO_BUILD_FLAGS) -buildvcs=false -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/multicluster-mesh-addon .
@@ -220,6 +228,8 @@ images: ## Build the container image
 .PHONY: push
 push: images ## Push the container image
 	$(CONTAINER_ENGINE) push $(IMG)
+
+##@ Deployment
 
 .PHONY: deploy
 deploy: gen push $(HELM) ## Deploy the controller using Helm (PLATFORM=openshift|kind)
@@ -242,9 +252,7 @@ helm-lint: $(HELM) ## Lint Helm chart
 	$(HELM) lint $(CHART_DIR)
 
 
-.PHONY: help
-help: ## Display this help
-	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+##@ Dev Environment
 
 # Dev Environment (local Kind + OCM clusters)
 KIND_VERSION ?= v0.33.0
@@ -488,3 +496,7 @@ dev-clean: ## Destroy dev clusters and remove .kube/ folder
 .PHONY: $(addprefix delete-,$(CLUSTERS))
 $(addprefix delete-,$(CLUSTERS)): delete-%: $(KIND)
 	$(KIND) delete cluster --name $* --kubeconfig $(DEV_KUBE_DIR)/$*.config
+
+.PHONY: help
+help: ## Display this help
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[\.a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-38s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)
