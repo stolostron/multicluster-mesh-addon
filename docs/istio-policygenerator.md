@@ -141,4 +141,4 @@ Then continue with the MultiClusterMesh deletion in [Step 9 of the user guide](u
 [policygenerator-download]: https://access.redhat.com/articles/7049658
 [policygenerator-install]: https://github.com/open-cluster-management-io/policy-generator-plugin#install-the-policy-generator
 [hub-templates]: https://open-cluster-management.io/docs/getting-started/integration/policy-controllers/policy/#hub-cluster-templating-in-configuration-policies
-[ZTP]: https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/edge_computing/managing-cluster-policies-with-policygenerator-resources
+[ZTP]: https://docs.redhat.com/en/documentation/red_hat_openshift/latest/deploy-policygenerator_apply_configuration_intro
