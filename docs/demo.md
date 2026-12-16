@@ -307,8 +307,7 @@ Build the sample and apply the bundle.
 The built bundle stays in the render directory for inspection:
 
 ~~~bash
-render_dir=/tmp/mcm-addon-demo
-mkdir -p "$render_dir"
+render_dir=$(mktemp -d)
 kustomize build --enable-alpha-plugins samples/policygenerator > "$render_dir/bundle.yaml"
 oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
@@ -628,10 +627,10 @@ for CLUSTER in "$CLUSTER_A" "$CLUSTER_B" "$CLUSTER_C"; do
 done
 ~~~
 
-Finally, remove the built policy bundle:
+Finally, remove the render directory:
 
 ~~~bash
-rm -rf /tmp/mcm-addon-demo
+rm -rf "$render_dir"
 ~~~
 
 > **Note:** The add-on and the operators remain installed: the mesh operator, cert-manager, and on OpenShift the console's Kiali operator and `OSSMConsole` resource.

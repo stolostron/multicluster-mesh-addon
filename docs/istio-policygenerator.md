@@ -49,6 +49,9 @@ See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the app
 
 ## Build and apply
 
+The sample targets the `mesh-system` namespace, the `sample-mesh` mesh, and the `mesh-placement` Placement.
+If yours differ, edit `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, and `policyDefaults.placement.placementName` in `policygenerator.yaml` before building, and use that namespace in the -n flags below.
+
 Build the sample directory and apply the bundle:
 
 ```bash

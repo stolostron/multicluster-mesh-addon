@@ -4,8 +4,8 @@
 # Before building, install the PolicyGenerator Kustomize plugin.
 # See docs/istio-policygenerator.md#prerequisites for installation instructions.
 #
-# The sample targets the mesh-system namespace, the sample-mesh mesh, and the
-# mesh-placement Placement (spec.placementRef.name on the MultiClusterMesh).
+# The sample targets the <mesh-system> namespace, the <sample-mesh> mesh, and the
+# <mesh-placement> Placement (spec.placementRef.name on the MultiClusterMesh).
 # Copy the directory and edit those values for a different setup.
 # See docs/istio-policygenerator.md#build-and-apply for the full procedure.
 #
