@@ -168,13 +168,7 @@ var _ = Describe("MultiClusterMesh lifecycle", Ordered, func() {
 
 		// The root CA is expected to be pre-created by setup-test-issuer before the test run.
 		Step("Fetching hub root CA certificate")
-		rootCASecret := &corev1.Secret{}
-		Expect(hubClient.Get(ctx, key.Of(testIssuerSecretName, "cert-manager"), rootCASecret)).To(Succeed())
-		hubRootCert := rootCASecret.Data["tls.crt"]
-		Expect(hubRootCert).NotTo(BeEmpty())
-
-		rootPool := x509.NewCertPool()
-		Expect(rootPool.AppendCertsFromPEM(hubRootCert)).To(BeTrue(), "failed to parse hub root CA")
+		hubRootCert, rootPool := hubRootCA(ctx)
 
 		for cluster, spokeClient := range spokeClients {
 			cs := findClusterStatus(mesh, cluster)
@@ -197,18 +191,10 @@ var _ = Describe("MultiClusterMesh lifecycle", Ordered, func() {
 				g.Expect(secret.Data["tls.key"]).NotTo(BeEmpty(), "tls.key")
 				g.Expect(secret.Data["ca.crt"]).To(Equal(hubRootCert), "ca.crt vs hub root CA")
 
-				block, _ := pem.Decode(secret.Data["tls.crt"])
-				g.Expect(block).NotTo(BeNil(), "failed to decode tls.crt PEM")
-
 				var err error
-				cert, err = x509.ParseCertificate(block.Bytes)
+				cert, err = cacertsCertificate(secret)
 				g.Expect(err).NotTo(HaveOccurred())
-
-				// cert-manager stamps NotBefore from the hub clock without backdating, so a
-				// freshly issued intermediate can look not-yet-valid to a test runner whose
-				// clock lags the hub. Retrying lets the local clock catch up.
-				_, err = cert.Verify(x509.VerifyOptions{Roots: rootPool})
-				g.Expect(err).NotTo(HaveOccurred(), "intermediate CA verification failed")
+				g.Expect(verifyCACertificate(cert, rootPool)).To(Succeed(), "intermediate CA verification failed")
 			}).WithTimeout(2 * time.Minute).WithPolling(time.Second).Should(Succeed())
 			track(cluster, spokeClient, secret)
 
@@ -218,6 +204,56 @@ var _ = Describe("MultiClusterMesh lifecycle", Ordered, func() {
 			Expect(cert.Subject.Organization).To(ConsistOf(mesh.GetTrustDomain()))
 			Expect(cert.Subject.OrganizationalUnit).To(ConsistOf(cluster))
 		}
+	})
+
+	It("should distribute renewed cacerts certificates to spoke clusters", func(ctx SpecContext) {
+		cpNamespace := mesh.GetControlPlaneNamespace()
+		hubRootCert, rootPool := hubRootCA(ctx)
+
+		Step("Recording hub certificate serials and deleting hub cacerts secrets to force re-issue")
+		oldHubSerials := map[string]string{}
+		for cluster := range spokeClients {
+			secret := &corev1.Secret{}
+			Expect(hubClient.Get(ctx, key.Of(meshcontroller.CacertsName(mesh, cluster), ns), secret)).To(Succeed())
+			cert, err := cacertsCertificate(secret)
+			Expect(err).NotTo(HaveOccurred())
+			oldHubSerials[cluster] = cert.SerialNumber.String()
+			Expect(hubClient.Delete(ctx, secret)).To(Succeed())
+		}
+
+		for cluster, spokeClient := range spokeClients {
+			Step("Verifying the renewed certificate reaches %s", cluster)
+			Eventually(func(g Gomega) {
+				hubSecret := &corev1.Secret{}
+				g.Expect(hubClient.Get(ctx, key.Of(meshcontroller.CacertsName(mesh, cluster), ns), hubSecret)).To(Succeed())
+				hubCert, err := cacertsCertificate(hubSecret)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(hubCert.SerialNumber.String()).NotTo(Equal(oldHubSerials[cluster]),
+					"cert-manager did not re-issue the certificate")
+
+				spokeSecret := &corev1.Secret{}
+				g.Expect(spokeClient.Get(ctx, key.Of(meshcontroller.CacertsSecretName, cpNamespace), spokeSecret)).To(Succeed())
+				spokeCert, err := cacertsCertificate(spokeSecret)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(spokeCert.SerialNumber.String()).To(Equal(hubCert.SerialNumber.String()),
+					"spoke has not caught up to the renewed hub certificate")
+				g.Expect(spokeSecret.Data["ca.crt"]).To(Equal(hubRootCert),
+					"root CA changed during intermediate renewal")
+				g.Expect(verifyCACertificate(spokeCert, rootPool)).To(Succeed(), "intermediate CA verification failed")
+			}).WithTimeout(2 * time.Minute).WithPolling(time.Second).Should(Succeed())
+		}
+
+		Step("Verifying mesh readiness after certificate renewal")
+		Eventually(func(g Gomega) {
+			g.Expect(getMesh(ctx, mesh)).To(Succeed())
+			g.Expect(meta.IsStatusConditionTrue(mesh.Status.Conditions, meshv1alpha1.ConditionReady)).To(BeTrue())
+			for cluster := range spokeClients {
+				cs := findClusterStatus(mesh, cluster)
+				g.Expect(cs).NotTo(BeNil(), "missing cluster status for %s", cluster)
+				g.Expect(meta.IsStatusConditionTrue(cs.Conditions, meshv1alpha1.ConditionTrustDistributed)).To(BeTrue(),
+					"expected TrustDistributed=True for %s", cluster)
+			}
+		}).Should(Succeed())
 	})
 
 	It("should create service accounts and token secrets for each spoke cluster", func(ctx SpecContext) {
@@ -284,6 +320,40 @@ var _ = Describe("MultiClusterMesh lifecycle", Ordered, func() {
 		}
 	})
 })
+
+// hubRootCA returns the test root CA PEM and a pool for verifying intermediates.
+func hubRootCA(ctx context.Context) ([]byte, *x509.CertPool) {
+	secret := &corev1.Secret{}
+	Expect(hubClient.Get(ctx, key.Of(testIssuerSecretName, "cert-manager"), secret)).To(Succeed())
+	rootCert := secret.Data["tls.crt"]
+	Expect(rootCert).NotTo(BeEmpty(), "hub root CA is empty")
+
+	pool := x509.NewCertPool()
+	Expect(pool.AppendCertsFromPEM(rootCert)).To(BeTrue(), "failed to parse hub root CA")
+	return rootCert, pool
+}
+
+// cacertsCertificate parses the intermediate CA from a cacerts Secret.
+func cacertsCertificate(secret *corev1.Secret) (*x509.Certificate, error) {
+	block, _ := pem.Decode(secret.Data["tls.crt"])
+	if block == nil {
+		return nil, fmt.Errorf("failed to decode tls.crt PEM")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse tls.crt: %w", err)
+	}
+	return cert, nil
+}
+
+// verifyCACertificate verifies an intermediate CA against the mesh root CA.
+// cert-manager stamps NotBefore from the hub clock without backdating, so a
+// freshly issued intermediate can look not-yet-valid to a test runner whose
+// clock lags the hub. Callers retry to let the local clock catch up.
+func verifyCACertificate(cert *x509.Certificate, roots *x509.CertPool) error {
+	_, err := cert.Verify(x509.VerifyOptions{Roots: roots})
+	return err
+}
 
 func getMesh(ctx context.Context, mesh *meshv1alpha1.MultiClusterMesh) error {
 	return hubClient.Get(ctx, key.For(mesh), mesh)
