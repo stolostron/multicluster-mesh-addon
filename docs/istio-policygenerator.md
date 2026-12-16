@@ -49,12 +49,14 @@ See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the app
 
 ## Build and apply
 
-In `policygenerator.yaml`, set `policyDefaults.namespace`, `policyDefaults.placement.placementName`, and the `mesh.open-cluster-management.io/mesh-name` label under `policyDefaults.policyLabels` to your mesh namespace, Placement name, and mesh name. Set `MESH_NAMESPACE` to the same namespace as `policyDefaults.namespace`, then build and apply:
+The sample targets the `mesh-system` namespace, the `sample-mesh` mesh, and the `mesh-placement` Placement.
+If yours differ, edit `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, and `policyDefaults.placement.placementName` in `policygenerator.yaml` before building, and use that namespace in the -n flags below.
+
+Build the sample directory and apply the bundle:
 
 ```bash
-MESH_NAMESPACE=mesh-system
-kustomize build --enable-alpha-plugins samples/policygenerator/ \
-  | kubectl apply -n "$MESH_NAMESPACE" -f -
+kustomize build --enable-alpha-plugins samples/policygenerator \
+  | kubectl apply -n mesh-system -f -
 ```
 
 For additional Istio settings and the sample file to edit, see [Customize Istio](user-guide.md#customize-istio).
@@ -62,28 +64,28 @@ For additional Istio settings and the sample file to edit, see [Customize Istio]
 Check the generated policies:
 
 ```bash
-kubectl get policy -n "$MESH_NAMESPACE"
+kubectl get policy -n mesh-system
 ```
 
 Wait for compliance:
 
 ```bash
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
-  policy/policy-istio -n "$MESH_NAMESPACE" --timeout=15m
+  policy/policy-istio -n mesh-system --timeout=15m
 ```
 
 ## Per-environment customization
 
 PolicyGenerator requires all manifest paths to be within the build directory tree.
-Set each environment's namespace, Placement, and mesh-name label in its `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the generated policy's metadata.
+Set each environment's namespace, Placement, and mesh-name label in its copy of `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the policy's metadata.
 
-If multiple meshes share a hub namespace, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh.
-For example, use `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
-Renaming only the policy leaves the meshes sharing the same PlacementBinding.
-Unique policy and binding names separate the hub resources. PolicyGenerator derives the generated ConfigurationPolicy names from `policies[].name`, so unique policy names also keep the templates distinct on a shared spoke.
+If multiple meshes share a hub namespace, set `policies[].name` to a unique value for each mesh, for example `policy-istio-sample-mesh`.
+In a single-policy build the PlacementBinding name derives from the policy name, so unique policy names also keep the bindings unique.
+The generated ConfigurationPolicy names also derive from `policies[].name`, so unique policy names keep the templates distinct on a spoke the meshes share.
+Unique names separate hub resources and the generated templates, not the Istio objects themselves.
 For other changes to the Istio values, such as enabling DNS capture for services that exist only in remote clusters, see [Customize Istio](user-guide.md#customize-istio).
 
-Copy the `samples/policygenerator/` directory for each environment and set the values in `policygenerator.yaml`:
+Copy the `samples/policygenerator/` directory for each environment and set the values in its `policygenerator.yaml`:
 
 ```
 my-mesh-config/
@@ -118,8 +120,8 @@ See the [ACM PolicyGenerator documentation][PolicyGenerator] and [managing clust
 Delete the generated policy and its binding on the hub. Use the namespace configured in `policyDefaults.namespace`. If you changed the generated resource names, use those names instead:
 
 ```bash
-kubectl delete policy policy-istio -n "$MESH_NAMESPACE"
-kubectl delete placementbinding binding-istio -n "$MESH_NAMESPACE"
+kubectl delete policy policy-istio -n mesh-system
+kubectl delete placementbinding binding-policy-istio -n mesh-system
 ```
 
 The generated policy sets `pruneObjectBehavior: DeleteIfCreated`.
