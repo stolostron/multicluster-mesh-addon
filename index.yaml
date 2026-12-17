@@ -2,6 +2,27 @@ apiVersion: v1
 entries:
   multicluster-mesh-addon:
   - apiVersion: v2
+    appVersion: v0.3.0
+    created: "2026-12-17T09:39:15.350079469Z"
+    description: OCM Multi-Cluster Mesh Add-on for Istio service mesh
+    digest: b8f798749c0e5187ef23e4e1eb880b0768227ab0d0d3a3b64d9a62ed3a7fcc91
+    home: https://github.com/stolostron/multicluster-mesh-addon
+    keywords:
+    - ocm
+    - open-cluster-management
+    - service-mesh
+    - istio
+    - multicluster
+    maintainers:
+    - name: OpenShift Service Mesh Team
+    name: multicluster-mesh-addon
+    sources:
+    - https://github.com/stolostron/multicluster-mesh-addon
+    type: application
+    urls:
+    - https://github.com/stolostron/multicluster-mesh-addon/releases/download/v0.3.0/multicluster-mesh-addon-0.3.0.tgz
+    version: 0.3.0
+  - apiVersion: v2
     appVersion: v0.2.1
     created: "2026-08-31T15:52:41.026015699Z"
     description: OCM Multi-Cluster Mesh Add-on for Istio service mesh
@@ -85,4 +106,4 @@ entries:
     urls:
     - https://github.com/stolostron/multicluster-mesh-addon/releases/download/v0.1.0/multicluster-mesh-addon-0.1.0.tgz
     version: 0.1.0
-generated: "2026-08-31T15:52:41.025653723Z"
+generated: "2026-12-17T09:39:15.34964833Z"
