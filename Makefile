@@ -19,9 +19,8 @@ LDFLAGS := -X github.com/stolostron/multicluster-mesh-addon/pkg/version.buildVer
 LDFLAGS += -X github.com/stolostron/multicluster-mesh-addon/pkg/version.buildGitRevision=$(GIT_COMMIT)
 LDFLAGS += -X github.com/stolostron/multicluster-mesh-addon/pkg/version.buildDate=$(BUILD_DATE)
 
-# Go 1.24 tool handling, from the cache; the double invocation will be fixed in 1.25
-# See https://github.com/golang/go/issues/72824
-gotool = $(shell $(GO) -C $(1) tool -n $(2) > /dev/null && $(GO) -C $(1) tool -n $(2))
+# go tool -n resolves the binary path so tools run from the repo root, not tools/
+gotool = $(shell $(GO) -C $(1) tool -n $(2))
 
 GOLANGCI_LINT ?= $(call gotool,tools,golangci-lint)
 CONTROLLER_GEN = $(call gotool,tools,controller-gen)
