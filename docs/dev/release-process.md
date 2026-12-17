@@ -75,7 +75,7 @@ git push origin update-tag-0.2.0
 ### 4. Add OpenShift CI jobs
 
 Add OpenShift CI jobs for newly created branch.
-See [example PR](https://github.com/openshift/release/pull/83567)
+See [example PR](https://github.com/openshift/release/pull/84278)
 
 ### 5. Trigger Release Workflow
 
