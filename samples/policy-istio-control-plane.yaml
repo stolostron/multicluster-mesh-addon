@@ -1,4 +1,4 @@
-# Installs the Istio control plane and east-west gateway on clusters selected
+# Installs the Istio control plane on clusters selected
 # by the mesh Placement, using hub templates for per-cluster values.
 #
 # This sample configures sidecar mode only. For ambient mode, see
