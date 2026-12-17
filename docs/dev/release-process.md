@@ -59,6 +59,8 @@ Update the `TAG` variable in `Makefile` to derive the tag from `VERSION` with a 
 TAG ?= v$(VERSION)
 ```
 
+> **Note:** With `VERSION ?= 0.2.0`, this resolves to `v0.2.0`.
+
 Regenerate and submit a PR against the release branch:
 
 ```bash
