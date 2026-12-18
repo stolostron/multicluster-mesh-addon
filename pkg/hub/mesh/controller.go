@@ -62,6 +62,14 @@ const (
 	Day = 24 * time.Hour
 )
 
+var managedClusterPredicate = predicate.Or(
+	// ManagedCluster enables the status subresource, so status-only updates
+	// leave generation unchanged. Annotation-only updates do too; neither
+	// affects the mesh configuration.
+	predicate.GenerationChangedPredicate{},
+	predicate.LabelChangedPredicate{},
+)
+
 // errDecisionsPending means the PlacementDecision entries don't yet match Placement.Status.NumberOfSelectedClusters.
 // ACM's Placement controller writes PlacementDecision objects one at a time, so during cluster redistribution a cluster can temporarily be missing from all decisions (see ACM-27799).
 // The reconciler returns without making changes.
@@ -152,6 +160,7 @@ func RegisterController(mgr manager.Manager) error {
 		Watches(
 			&clusterv1.ManagedCluster{},
 			handler.EnqueueRequestsFromMapFunc(reconciler.findMeshesForCluster),
+			builder.WithPredicates(managedClusterPredicate),
 		).
 		Watches(
 			&clusterv1beta1.PlacementDecision{},

@@ -15,7 +15,6 @@ The addon does not install Istio itself. Use ACM policies to configure Istio on 
 - [Multiple meshes on shared clusters](docs/multiple-meshes.md) - Run independent meshes on overlapping managed clusters with PolicyGenerator
 - [User Guide](docs/user-guide.md) - Detailed setup walkthrough with explanations
 - [Install the Service Mesh Operator](docs/operator-installation.md) - Install Sail or OSSM using OperatorPolicy
-- [Configure Istio (Manual)](docs/istio-manual.md) - Configure Istio using direct spoke access
 - [Configure Istio with PolicyGenerator](docs/istio-policygenerator.md) - Generate ACM policies from Istio manifests with Kustomize
 - [OCP ACM and OSSM Demo](docs/demo.md) - Manual customer demo walkthrough
 - [API Reference](docs/api-reference.md) - `MultiClusterMesh` CRD fields and examples
@@ -78,8 +77,9 @@ kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
 kubectl apply -n mesh-system -f samples/basic.yaml
 ```
 
-> **Note:** For OpenShift, use `samples/operator-policy-ossm.yaml` and `samples/openshift.yaml` instead of the Sail policy and `samples/basic.yaml`.
+> **Note:** For OpenShift, use `samples/operator-policy-ossm.yaml` instead of `samples/operator-policy-sail.yaml`.
 > Wait for `policy/policy-ossm-operator` to become Compliant before creating the mesh.
+> `samples/basic.yaml` works for both.
 
 This example uses the ACM `global` ClusterSet, which includes all managed clusters.
 For production, create a dedicated [ManagedClusterSet] with only the clusters that should participate in the mesh and bind it to the mesh namespace.
@@ -90,7 +90,7 @@ See the [User Guide](docs/user-guide.md) for a complete walkthrough including pr
 <!-- Reference links -->
 [ACM]: https://www.redhat.com/en/technologies/management/advanced-cluster-management
 [cert-manager]: https://cert-manager.io/
-[gpf]: https://open-cluster-management.io/docs/governance/policy/policy-framework/
+[gpf]: https://open-cluster-management.io/docs/getting-started/integration/policy-controllers/policy-framework/
 [OCM]: https://open-cluster-management.io/
 [OLM]: https://olm.operatorframework.io/
 [fleet-mesh]: https://github.com/kiali/openshift-servicemesh-plugin/blob/main/docs/fleet-mesh/DEV-PREVIEW-GUIDE.md
