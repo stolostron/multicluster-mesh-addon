@@ -9,12 +9,11 @@
 # Copy the directory and edit those values for a different setup.
 # See docs/istio-policygenerator.md#build-and-apply for the full procedure.
 #
-# The Istio manifests create the cluster-scoped Istio/default resource.
-# This sample is intended for one mesh per spoke. If multiple meshes share a hub
-# namespace or select the same spoke, set policies[].name below to be unique per
-# mesh so the hub resources do not collide. For shared spokes, follow
-# docs/multiple-meshes.md to configure each team's control plane and gateway
-# before building its policy.
+# The unmodified sample creates the cluster-scoped Istio/default resource and
+# targets one mesh per spoke. For shared spokes, follow docs/multiple-meshes.md
+# to use a per-mesh Istio CR name and configure revisions and discovery selectors.
+# If meshes share a hub namespace or select the same spoke, set policies[].name
+# below to be unique per mesh so the hub and spoke resources do not collide.
 #
 # IstioCNI (OpenShift/ambient) is a cluster-level prerequisite and should be
 # managed separately. See samples/policy-istiocni.yaml.
