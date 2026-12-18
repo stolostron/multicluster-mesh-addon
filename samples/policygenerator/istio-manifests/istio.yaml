@@ -7,6 +7,9 @@
 # This is a minimal template. Add fields under spec.values to match your mesh
 # requirements (e.g. meshConfig.discoverySelectors, pilot settings, proxy
 # resource limits). See the Sail operator API reference for all available fields.
+#
+# The generated policy waits for Secret/cacerts before creating this CR; see
+# the cacerts manifest and extraDependencies in policygenerator.yaml.
 apiVersion: sailoperator.io/v1
 kind: Istio
 metadata:

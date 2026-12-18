@@ -169,7 +169,7 @@ The addon creates the control plane namespace, distributes trust, and handles en
 Both OSSM 3.x and upstream Sail use the `sailoperator.io` API group.
 See the [Sail operator multicluster docs][sail-multicluster] for the full procedure.
 
-The recommended approach uses ACM policies to configure all clusters from the hub. No direct spoke access is needed to apply the policies, which read the control plane namespace from the MultiClusterMesh status using the `lookup` hub template function.
+The recommended approach uses ACM policies to configure all clusters from the hub. No direct spoke access is needed to apply the policies. The policy samples read the mesh name from the `mesh.open-cluster-management.io/mesh-name` label on the Policy and the control plane namespace from the MultiClusterMesh status using the `lookup` hub template function.
 
 The samples configure sidecar mode only. For ambient mode, see [Customize Istio](#customize-istio).
 
@@ -207,7 +207,7 @@ for CLUSTER_NAME in cluster1 cluster2; do
 done
 ```
 
-When new clusters are added to the Placement, the policies propagate to them automatically.
+When new clusters are added to the Placement, the policies are automatically propagated to them. The Istio CR and gateway remain Pending until the addon distributes `cacerts`. See [Prevent self-signed CA fallback](#prevent-self-signed-ca-fallback).
 
 When CNI is used, wait for its policy to report `Compliant` before deploying mesh workloads. This checks that `IstioCNI/default` reports `Ready=True`.
 
@@ -241,6 +241,14 @@ fi
 ```
 
 For GitOps workflows with Kustomize, see [Configure Istio with PolicyGenerator](istio-policygenerator.md).
+
+### Prevent self-signed CA fallback
+
+The policy sample waits for `Secret/cacerts` to become available in the control-plane namespace before creating the Istio CR and east-west gateway. This ensures that a new cluster does not start istiod without the addon's plug-in CA. The check continues until `cacerts` is first created, after which it stops reevaluating. Removing `cacerts` later does not delete the Istio CR or gateway. However, deleting the policy still removes both resources because the enforce templates use `pruneObjectBehavior: DeleteIfCreated`.
+
+This gate applies only to meshes with addon-managed trust (`spec.security.trust.certManager.issuerRef.name`). For meshes without trust, no `cacerts` Secret is created, so remove the cacerts check template and both `extraDependencies` blocks from the sample.
+
+If you install Istio outside these policy samples, the gate does not apply. With Istio 1.32 or later, set `PILOT_DISABLE_SELF_SIGNED_CA: "true"` in the Istio CR. For earlier versions, wait until `secret/cacerts` is available in the control-plane namespace before applying the Istio CR.
 
 ### Customize Istio
 
