@@ -17,6 +17,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -39,10 +41,8 @@ func init() {
 
 var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 	const (
-		meshName      = "multi-primary-mesh"
-		clusterSet    = "mesh-cluster-set"
-		placementName = "mp-mesh-placement"
-		sampleNS      = "sample"
+		meshName = "sample-mesh"
+		sampleNS = "sample"
 	)
 
 	var (
@@ -59,11 +59,8 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 		meshNS = util.UniqueName("mp-test-ns")
 		util.CreateNamespace(ctx, hubClient, meshNS)
 
-		Step("Binding ManagedClusterSet %s to namespace %s", clusterSet, meshNS)
-		util.CreateManagedClusterSetBinding(ctx, hubClient, clusterSet, meshNS)
-
-		Step("Creating Placement %s in namespace %s", placementName, meshNS)
-		util.CreatePlacementForClusterSet(ctx, hubClient, placementName, meshNS, clusterSet)
+		Step("Applying mesh Placement sample (ClusterSet binding and Placement)")
+		hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "mesh-placement.yaml"), nil, meshNS)
 
 		Step("Setting up cert-manager trust chain in %s", meshNS)
 		hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "cert-manager-issuer.yaml"), nil, meshNS)
@@ -76,25 +73,20 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 			Expect(hubClient.Update(ctx, mc)).To(Succeed())
 		}
 
-		Step("Creating MultiClusterMesh CR")
-		mesh = util.CreateMultiClusterMesh(ctx, hubClient, meshName, meshNS, placementName,
-			meshv1alpha1.MultiClusterMeshSpec{
-				Security: meshv1alpha1.SecurityConfig{
-					Trust: meshv1alpha1.TrustConfig{
-						CertManager: meshv1alpha1.CertManagerConfig{
-							IssuerRef: meshv1alpha1.IssuerReference{Name: "mesh-root-ca"},
-						},
-					},
-				},
-			})
-		cpNamespace = mesh.GetControlPlaneNamespace()
+		Step("Applying MultiClusterMesh sample %s", meshName)
+		hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "basic.yaml"), nil, meshNS)
+
+		mesh = &meshv1alpha1.MultiClusterMesh{
+			ObjectMeta: metav1.ObjectMeta{Name: meshName, Namespace: meshNS},
+		}
 
 		Step("Waiting for the mesh to become ready")
 		Eventually(func(g Gomega) {
 			g.Expect(hubClient.Get(ctx, key.For(mesh), mesh)).To(Succeed())
 			g.Expect(meta.IsStatusConditionTrue(mesh.Status.Conditions, meshv1alpha1.ConditionReady)).To(BeTrue())
-			g.Expect(mesh.Status.ControlPlaneNamespace).To(Equal(cpNamespace))
+			g.Expect(mesh.Status.ControlPlaneNamespace).NotTo(BeEmpty())
 		}).Should(Succeed())
+		cpNamespace = mesh.Status.ControlPlaneNamespace
 
 		Step("Verifying control plane namespace exists with mesh identity labels")
 		for _, spokeClient := range spokeClients {
@@ -120,16 +112,16 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 			spokeClient.Cleanup(ctx)
 		}
 
-		Step("Deleting test mesh %s", meshName)
-		if mesh != nil {
-			_ = client.IgnoreNotFound(hubClient.Delete(ctx, mesh))
-
-			Step("Waiting for mesh %s to be fully removed", meshName)
-			Eventually(func() bool {
-				err := hubClient.Get(ctx, key.For(mesh), mesh)
-				return apierrors.IsNotFound(err)
-			}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(BeTrue())
-		}
+		Step("Cleaning up hub resources (policies before the mesh so pruning starts before mesh teardown)")
+		// Cleanup deletes files in reverse apply order. The Istio policies are applied after
+		// basic.yaml, so they are deleted before the MultiClusterMesh. This order matters: the
+		// control plane policy resolves the control plane namespace from the mesh status via a
+		// hub template, so deleting the mesh first would break the template while the policy
+		// still enforces Istio on the spokes. Keep the policies applied after basic.yaml.
+		hubClient.Cleanup(ctx)
+		_ = client.IgnoreNotFound(hubClient.Delete(ctx, &corev1.Namespace{
+			ObjectMeta: metav1.ObjectMeta{Name: meshNS},
+		}))
 
 		Step("Removing network labels from ManagedClusters")
 		for cluster := range spokeClients {
@@ -147,42 +139,29 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 				"failed to remove network label from ManagedCluster %s", cluster)
 		}
 
-		Step("Cleaning up hub resources")
-		hubClient.Cleanup(ctx)
-		_ = client.IgnoreNotFound(hubClient.Delete(ctx, &corev1.Namespace{
-			ObjectMeta: metav1.ObjectMeta{Name: meshNS},
-		}))
-	})
+		Step("Waiting for policy-pruned Istio resources to be removed from spokes")
+		waitForPrunedResource(ctx, istioGVK, spokeClients)
+		waitForPrunedResource(ctx, istioCNIGVK, spokeClients)
+	}, NodeTimeout(5*time.Minute))
 
 	When("Istio multi-cluster is deployed", func() {
 		BeforeAll(func(ctx SpecContext) {
-			for cluster, spokeClient := range spokeClients {
-				Step("Ensuring istio-cni namespace on %s", cluster)
-				util.CreateNamespace(ctx, spokeClient, "istio-cni")
+			Step("Applying IstioCNI policy on the hub")
+			hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "policy-istiocni.yaml"), nil, meshNS)
 
-				Step("Applying IstioCNI CR on %s", cluster)
-				spokeClient.ApplyFile(ctx, filepath.Join(testdataDir, "istiocni-cr.yaml"), nil)
+			Step("Applying Istio control plane policy on the hub")
+			hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "policy-istio-control-plane.yaml"), nil, meshNS)
 
-				Step("Applying Istio CR on %s", cluster)
-				spokeClient.ApplyFile(ctx, filepath.Join(testdataDir, "istio-cr.yaml"), map[string]string{
-					"CPNamespace": cpNamespace,
-					"ClusterName": cluster,
-					"Network":     networks[cluster],
-				})
-			}
+			Step("Waiting for the IstioCNI policy to become Compliant")
+			waitForPolicyCompliant(ctx, "policy-istiocni", meshNS)
+
+			Step("Waiting for the Istio control plane policy to become Compliant")
+			waitForPolicyCompliant(ctx, "policy-istio-sample-mesh", meshNS)
 
 			for cluster, spokeClient := range spokeClients {
 				Step("Waiting for istiod to be ready on %s", cluster)
 				waitForDeploymentReady(ctx, spokeClient, "istiod", cpNamespace, 5*time.Minute)
 				Success("istiod is ready on %s", cluster)
-			}
-
-			for cluster, spokeClient := range spokeClients {
-				Step("Applying east-west Gateway API resource on %s", cluster)
-				spokeClient.ApplyFile(ctx, filepath.Join(testdataDir, "eastwest-gateway.yaml"), map[string]string{
-					"CPNamespace": cpNamespace,
-					"Network":     networks[cluster],
-				})
 			}
 
 			for cluster, spokeClient := range spokeClients {
@@ -193,7 +172,7 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 				ip := waitForLoadBalancerIP(ctx, spokeClient, "eastwestgateway-istio", cpNamespace, 3*time.Minute)
 				Success("East-west gateway on %s has IP: %s", cluster, ip)
 			}
-		}, NodeTimeout(10*time.Minute))
+		}, NodeTimeout(15*time.Minute))
 
 		It("should have cross-cluster data plane traffic working", func(ctx SpecContext) {
 			Step("Creating sample namespace with istio-injection on both clusters")
@@ -251,6 +230,69 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 		}, SpecTimeout(8*time.Minute))
 	})
 })
+
+var (
+	istioGVK = schema.GroupVersionKind{
+		Group: "sailoperator.io", Version: "v1", Kind: "Istio",
+	}
+	istioCNIGVK = schema.GroupVersionKind{
+		Group: "sailoperator.io", Version: "v1", Kind: "IstioCNI",
+	}
+)
+
+// waitForPolicyCompliant waits until the policy reports Compliant on every spoke cluster
+// and reports no other cluster. The aggregate status is not checked: it can be Compliant
+// while a spoke has not reported yet, and when it fails it hides which spoke is missing
+// or noncompliant.
+func waitForPolicyCompliant(ctx context.Context, name, namespace string) {
+	policyGVK := schema.GroupVersionKind{
+		Group: "policy.open-cluster-management.io", Version: "v1", Kind: "Policy",
+	}
+	Eventually(func(g Gomega) {
+		policy := &unstructured.Unstructured{}
+		policy.SetGroupVersionKind(policyGVK)
+		g.Expect(hubClient.Get(ctx, key.Of(name, namespace), policy)).To(Succeed())
+		statuses, found, err := unstructured.NestedSlice(policy.Object, "status", "status")
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(found).To(BeTrue(), "policy %s/%s has no per-cluster status yet", namespace, name)
+		states := map[string]string{}
+		for _, status := range statuses {
+			entry, ok := status.(map[string]any)
+			if !ok {
+				continue
+			}
+			cluster, _, _ := unstructured.NestedString(entry, "clustername")
+			state, _, _ := unstructured.NestedString(entry, "compliant")
+			if cluster != "" {
+				states[cluster] = state
+			}
+		}
+		for cluster := range spokeClients {
+			g.Expect(states).To(HaveKeyWithValue(cluster, "Compliant"),
+				"policy %s/%s is not Compliant on %s; per-cluster compliance: %v",
+				namespace, name, cluster, states)
+		}
+		// Every spoke is present at this point, so equal length means no other cluster reported.
+		g.Expect(states).To(HaveLen(len(spokeClients)),
+			"policy %s/%s reports status for clusters outside the spokes; per-cluster compliance: %v",
+			namespace, name, states)
+	}).WithTimeout(5 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
+	Success("Policy %s/%s is Compliant on all clusters", namespace, name)
+}
+
+// waitForPrunedResource waits until a cluster-scoped resource is gone from every spoke.
+// The policies set pruneObjectBehavior: DeleteIfCreated, so deleting them on the hub
+// removes the resources they created on the spokes asynchronously.
+func waitForPrunedResource(ctx context.Context, gvk schema.GroupVersionKind, clients map[string]*util.E2EClient) {
+	for cluster, c := range clients {
+		Eventually(func() bool {
+			obj := &unstructured.Unstructured{}
+			obj.SetGroupVersionKind(gvk)
+			return apierrors.IsNotFound(c.Get(ctx, key.Of("default"), obj))
+		}).WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(BeTrue(),
+			"%s default was not pruned from %s", gvk.Kind, cluster)
+	}
+}
 
 func waitForDeploymentReady(ctx context.Context, k8sClient client.Client, name, namespace string, timeout ...time.Duration) {
 	e := Eventually(func(g Gomega) {

@@ -9,8 +9,8 @@ The Istio installation samples configure sidecar mode only. For ambient mode, se
 | Manifest | Use when |
 |----------|----------|
 | [cert-manager-issuer.yaml](cert-manager-issuer.yaml) | Self-signed trust chain for testing |
-| [openshift.yaml](openshift.yaml) | OpenShift mesh (after OSSM operator is installed) |
-| [basic.yaml](basic.yaml) | kind / vanilla Kubernetes mesh (after Sail operator is installed) |
+| [mesh-placement.yaml](mesh-placement.yaml) | ClusterSet binding and mesh member Placement (requires the `mesh-clusters` ClusterSet) |
+| [basic.yaml](basic.yaml) | Minimal mesh for any platform (after the Sail or OSSM operator is installed) |
 | [complete.yaml](complete.yaml) | Fully annotated field reference |
 
 Apply hub samples on the hub cluster in your mesh namespace (for example `mesh-system`).
@@ -48,7 +48,7 @@ Pre-built ACM policies that configure the Istio control plane on managed cluster
 
 The control-plane policy ensures that the Istio CR is created only when `Secret/cacerts` is available. Use this approach for meshes with addon-managed trust. For meshes without trust, remove the cacerts check template and both `extraDependencies` blocks.
 
-The sample uses the `basic-mesh` mesh and `mesh-placement` Placement names from the user guide. If your mesh or Placement has a different name, edit the `mesh.open-cluster-management.io/mesh-name` label, the Placement reference, and the Policy and PlacementBinding names. Then apply on the hub in the same namespace as the mesh:
+The samples use the `sample-mesh` mesh and `mesh-placement` Placement names from the user guide. If your mesh or Placement has a different name, set the `mesh.open-cluster-management.io/mesh-name` label on the Policy (it drives the mesh lookup, trust domain, and mesh ID), edit the Placement reference, and rename the Policy and PlacementBinding when they would collide. The ConfigurationPolicy names are derived from the Policy name, so every mesh that selects the same spoke needs a unique Policy name:
 
 ```bash
 kubectl apply -n mesh-system -f samples/policy-istio-control-plane.yaml
@@ -70,25 +70,14 @@ Decomposed manifests with hub templates for use with the [PolicyGenerator Kustom
 
 IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
 
-Set the mesh namespace, Placement name, and mesh-name policy label in `policygenerator/policygenerator.yaml`, then build and apply:
+The sample targets the `mesh-system` namespace, the `sample-mesh` mesh, and the `mesh-placement` Placement.
+If yours differ, edit `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, and `policyDefaults.placement.placementName` in `policygenerator.yaml` before building, and use that namespace in the -n flags below.
+
+Build the directory and apply the bundle:
 
 ```bash
-kustomize build --enable-alpha-plugins samples/policygenerator/ \
+kustomize build --enable-alpha-plugins samples/policygenerator \
   | kubectl apply -n mesh-system -f -
 ```
 
 See [Configure Istio with PolicyGenerator](../docs/istio-policygenerator.md) for the full guide.
-
-## Spoke (Istio, manual)
-
-Raw Istio manifests with `${VARIABLE}` placeholders for use with `envsubst` on each spoke cluster directly.
-
-| Manifest | Purpose |
-|----------|---------|
-| [istio/istio.yaml](istio/istio.yaml) | Istio control plane (`MESH_NAME`, `CLUSTER_NAME`, `NETWORK`, `CP_NAMESPACE`) |
-| [istio/eastwest-gateway.yaml](istio/eastwest-gateway.yaml) | East-west Gateway API gateway (`NETWORK`, `CP_NAMESPACE`) |
-| [istio/istiocni-namespace.yaml](istio/istiocni-namespace.yaml) | Namespace for IstioCNI (apply before `istio/istiocni.yaml`) |
-| [istio/istiocni.yaml](istio/istiocni.yaml) | IstioCNI (required on OpenShift and ambient) |
-
-Apply spoke samples on each managed cluster.
-See [Configure Istio (Manual)](../docs/istio-manual.md) for the full procedure.
