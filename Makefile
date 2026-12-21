@@ -112,7 +112,7 @@ verify: verify-gofmt verify-modules verify-gen vet verify-istio-reader-rbac veri
 .PHONY: verify-gofmt
 verify-gofmt: ## Verify code is formatted correctly
 	@echo "Verifying gofmt..."
-	@test -z "$$(gofmt -s -l . | grep -v zz_generated)" || (echo "Code not formatted, run 'make fmt'" && exit 1)
+	@test -z "$$(gofmt -s -l . | grep -v -e zz_generated -e '^vendor/')" || (echo "Code not formatted, run 'make fmt'" && exit 1)
 
 .PHONY: verify-modules
 verify-modules: ## Verify go modules are up to date
