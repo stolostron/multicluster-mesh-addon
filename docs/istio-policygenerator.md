@@ -11,6 +11,7 @@ This page covers the [PolicyGenerator] + Kustomize approach for users who manage
 - The [PolicyGenerator Kustomize plugin][PolicyGenerator] must be installed. For ACM, the CLI is available from the OpenShift console. See [Red Hat's download instructions][policygenerator-download]. Follow the [installation instructions][policygenerator-install] to set up the local Kustomize plugin.
 - The governance-policy-framework and config-policy-controller add-ons must be enabled on the managed clusters. See [Install the Service Mesh Operator](operator-installation.md) for setup.
 - The MultiClusterMesh must be created and reporting `status.controlPlaneNamespace`.
+- The generated policy gates the Istio CR on `Secret/cacerts`, so the mesh must use addon-managed trust (`spec.security.trust.certManager.issuerRef.name`). When not using the trust, remove the `cacerts.yaml` manifest from the `policies[].manifests` list.
 - Compatible Gateway API CRDs are available on each spoke. If they are not already present, see [Install Gateway API CRDs](operator-installation.md#install-gateway-api-crds).
 
 ## How it works
@@ -28,6 +29,8 @@ The Istio manifests use hub templates to read the control plane namespace from t
 
 The templates use the root Policy's namespace and mesh-name label. The Policy must be in the same namespace as the MultiClusterMesh, because the default hub-template resolver restricts `lookup` to the policy namespace.
 
+The generated policy also includes an inform ConfigurationPolicy that waits for `Secret/cacerts`. `orderManifests` chains the templates so that the Istio template depends on the cacerts check, and the gateway depends on the Istio template. The check stops reevaluating after its first success, meaning that removing cacerts later does not delete the Istio CR. However, deleting the policy still prunes it because the enforce templates use `DeleteIfCreated`.
+
 ## Sample directory structure
 
 The `samples/policygenerator/` directory provides a working example:
@@ -37,6 +40,7 @@ samples/policygenerator/
   kustomization.yaml           # references policygenerator.yaml as a generator
   policygenerator.yaml         # PolicyGenerator CR defining policies and manifests
   istio-manifests/
+    cacerts.yaml               # Secret check that gates the Istio CR
     istio.yaml                 # Istio CR with hub templates
     eastwest-gateway.yaml      # Gateway with hub templates
 ```
@@ -60,6 +64,8 @@ kustomize build --enable-alpha-plugins samples/policygenerator \
 ```
 
 For additional Istio settings and the sample file to edit, see [Customize Istio](user-guide.md#customize-istio).
+
+The generated `policy-istio` remains a single Policy with one PlacementBinding, containing the latched cacerts check along with the enforce Istio and gateway templates. The ConfigurationPolicy names are derived from `policies[].name`, resulting in `policy-istio`, `policy-istio2`, and `policy-istio3` in this example.
 
 Check the generated policies:
 
@@ -94,12 +100,14 @@ my-mesh-config/
     kustomization.yaml
     policygenerator.yaml         # production namespace, Placement, and mesh-name label
     istio-manifests/
+      cacerts.yaml
       istio.yaml
       eastwest-gateway.yaml
   staging/
     kustomization.yaml
     policygenerator.yaml         # staging namespace, Placement, and mesh-name label
     istio-manifests/
+      cacerts.yaml
       istio.yaml
       eastwest-gateway.yaml
 ```
@@ -128,8 +136,8 @@ kustomize build --enable-alpha-plugins samples/policygenerator/ \
 For the sample, this deletes the `policy-istio` Policy and the `binding-policy-istio` PlacementBinding.
 If you copied the directory or renamed the policy, build that copy and use its namespace instead.
 
-The generated policy sets `pruneObjectBehavior: DeleteIfCreated`.
-Deleting it also removes the Istio CR and east-west gateway it created on the spokes.
+The generated enforce templates set `pruneObjectBehavior: DeleteIfCreated`.
+Deleting the policy also removes the Istio CR and east-west gateway it created on the spokes. The cacerts check is inform and creates nothing.
 Pruning is asynchronous and only covers objects the policy created.
 
 If an Istio CR or Gateway predated the policy and belongs to the mesh you are retiring, remove it separately. For example, the single-mesh sample uses `Istio/default`. For shared spokes, set `ISTIO_NAME` to the departing mesh's Istio CR name. Replace the example context names with those from your kubeconfig:

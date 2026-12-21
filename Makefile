@@ -19,9 +19,8 @@ LDFLAGS := -X github.com/stolostron/multicluster-mesh-addon/pkg/version.buildVer
 LDFLAGS += -X github.com/stolostron/multicluster-mesh-addon/pkg/version.buildGitRevision=$(GIT_COMMIT)
 LDFLAGS += -X github.com/stolostron/multicluster-mesh-addon/pkg/version.buildDate=$(BUILD_DATE)
 
-# Go 1.24 tool handling, from the cache; the double invocation will be fixed in 1.25
-# See https://github.com/golang/go/issues/72824
-gotool = $(shell $(GO) -C $(1) tool -n $(2) > /dev/null && $(GO) -C $(1) tool -n $(2))
+# go tool -n resolves the binary path so tools run from the repo root, not tools/
+gotool = $(shell $(GO) -C $(1) tool -n $(2))
 
 GOLANGCI_LINT ?= $(call gotool,tools,golangci-lint)
 CONTROLLER_GEN = $(call gotool,tools,controller-gen)
@@ -69,6 +68,8 @@ deps: go.mod go.sum
 	go mod download
 	go mod verify
 
+##@ Code Generation
+
 .PHONY: fmt
 fmt: ## Format Go code
 	gofmt -s -w $$(git ls-files '*.go')
@@ -95,6 +96,8 @@ gen-chart: ## Update Chart.yaml and values.yaml with VERSION
 .PHONY: gen
 gen: gen-code gen-crds gen-rbac gen-chart ## Generate code, CRDs, and RBAC; update chart versions and image tag
 
+##@ Verification
+
 .PHONY: verify-gen
 verify-gen: gen ## Verify generated files are up to date
 	@if ! git diff --quiet HEAD -- chart/crds/ chart/templates/clusterrole.yaml chart/Chart.yaml chart/values.yaml pkg/apis/**/zz_generated.*.go; then \
@@ -113,7 +116,7 @@ verify: verify-gofmt verify-modules verify-gen vet verify-istio-reader-rbac veri
 .PHONY: verify-gofmt
 verify-gofmt: ## Verify code is formatted correctly
 	@echo "Verifying gofmt..."
-	@test -z "$$(gofmt -s -l . | grep -v zz_generated)" || (echo "Code not formatted, run 'make fmt'" && exit 1)
+	@test -z "$$(gofmt -s -l . | grep -v -e zz_generated -e '^vendor/')" || (echo "Code not formatted, run 'make fmt'" && exit 1)
 
 .PHONY: verify-modules
 verify-modules: ## Verify go modules are up to date
@@ -134,6 +137,8 @@ verify-istio-reader-rbac: ## Verify istio-reader ClusterRole/ClusterRoleBinding 
 .PHONY: golangci-lint
 golangci-lint: ## Run golangci-lint
 	$(GOLANGCI_LINT) run --timeout=5m ./...
+
+##@ Testing
 
 .PHONY: test
 test: ## Run unit tests
@@ -201,6 +206,8 @@ test-e2e-multicluster: test-e2e-multicluster-prereqs ## Run multi-primary e2e te
 	go run github.com/onsi/ginkgo/v2/ginkgo -v --fail-fast --tags=e2e_multicluster --timeout=20m \
 		./test/e2e/...
 
+##@ Build
+
 .PHONY: build
 build: $(BIN_DIR) ## Build addon binary
 	CGO_ENABLED=0 go build $(GO_BUILD_FLAGS) -buildvcs=false -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/multicluster-mesh-addon .
@@ -220,6 +227,8 @@ images: ## Build the container image
 .PHONY: push
 push: images ## Push the container image
 	$(CONTAINER_ENGINE) push $(IMG)
+
+##@ Deployment
 
 .PHONY: deploy
 deploy: gen push $(HELM) ## Deploy the controller using Helm (PLATFORM=openshift|kind)
@@ -242,9 +251,7 @@ helm-lint: $(HELM) ## Lint Helm chart
 	$(HELM) lint $(CHART_DIR)
 
 
-.PHONY: help
-help: ## Display this help
-	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+##@ Dev Environment
 
 # Dev Environment (local Kind + OCM clusters)
 KIND_VERSION ?= v0.33.0
@@ -488,3 +495,11 @@ dev-clean: ## Destroy dev clusters and remove .kube/ folder
 .PHONY: $(addprefix delete-,$(CLUSTERS))
 $(addprefix delete-,$(CLUSTERS)): delete-%: $(KIND)
 	$(KIND) delete cluster --name $* --kubeconfig $(DEV_KUBE_DIR)/$*.config
+
+.PHONY: help
+help: ## Display this help
+	@awk '\
+	  function style(text, code) { return sprintf("\033[%sm%s\033[0m", code, text); } \
+	  BEGIN { FS = ":.*##"; printf "\nUsage:\n  make %s\n", style("<target>", 36); } \
+	  /^[.a-zA-Z_0-9-]+:.*##/ { printf "  %s %s\n", style(sprintf("%-38s", $$1), 36), $$2; } \
+	  /^##@/ { printf "\n%s\n", style(substr($$0, 5), 1); }' $(MAKEFILE_LIST)

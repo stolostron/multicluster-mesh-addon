@@ -9,11 +9,17 @@
 # Copy the directory and edit those values for a different setup.
 # See docs/istio-policygenerator.md#build-and-apply for the full procedure.
 #
+# The generated policy includes an inform cacerts check and makes the Istio CR
+# and gateway wait until Secret/cacerts exists. This is only for meshes with
+# addon-managed trust. Without trust, remove the cacerts manifest below.
+# orderManifests chains the generated templates: cacerts, then Istio, then gateway.
+#
 # The unmodified sample creates the cluster-scoped Istio/default resource and
 # targets one mesh per spoke. For shared spokes, follow docs/multiple-meshes.md
 # to use a per-mesh Istio CR name and configure revisions and discovery selectors.
 # If meshes share a hub namespace or select the same spoke, set policies[].name
-# below to be unique per mesh so the hub and spoke resources do not collide.
+# below to a unique value per mesh; the generated ConfigurationPolicy and
+# PlacementBinding names follow it, so the hub and spoke resources do not collide.
 #
 # IstioCNI (OpenShift/ambient) is a cluster-level prerequisite and should be
 # managed separately. See samples/policy-istiocni.yaml.
@@ -28,10 +34,23 @@ policyDefaults:
   remediationAction: enforce
   severity: medium
   pruneObjectBehavior: DeleteIfCreated
+  consolidateManifests: false
+  orderManifests: true
   placement:
     placementName: mesh-placement
 policies:
   - name: policy-istio
     manifests:
+      - path: istio-manifests/cacerts.yaml
+        remediationAction: inform
+        evaluationInterval:
+          compliant: never
+          noncompliant: watch
+        # The inform check creates nothing; the enforce templates below handle cleanup.
+        pruneObjectBehavior: None
       - path: istio-manifests/istio.yaml
+        remediationAction: enforce
+        pruneObjectBehavior: DeleteIfCreated
       - path: istio-manifests/eastwest-gateway.yaml
+        remediationAction: enforce
+        pruneObjectBehavior: DeleteIfCreated
