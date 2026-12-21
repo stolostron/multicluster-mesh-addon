@@ -1,0 +1,10 @@
+# Existing cacerts Secret distributed by the addon. The generated inform
+# ConfigurationPolicy waits for it before the Istio CR and gateway are created.
+# Remove this manifest from policygenerator.yaml for meshes without
+# addon-managed trust.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cacerts
+  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
+type: kubernetes.io/tls
