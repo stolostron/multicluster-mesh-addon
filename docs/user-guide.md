@@ -207,7 +207,9 @@ for CLUSTER_NAME in cluster1 cluster2; do
 done
 ```
 
-When new clusters are added to the Placement, the policies are automatically propagated to them. The Istio CR and gateway remain Pending until the addon distributes `cacerts`. See [Prevent self-signed CA fallback](#prevent-self-signed-ca-fallback).
+When new clusters are added to the Placement, the policies are automatically propagated to them.
+If addon-managed trust is configured, installation waits for the addon to distribute certificates.
+See [Prevent self-signed CA fallback](#prevent-self-signed-ca-fallback).
 
 When CNI is used, wait for its policy to report `Compliant` before deploying mesh workloads. This checks that `IstioCNI/default` reports `Ready=True`.
 
@@ -244,9 +246,14 @@ For GitOps workflows with Kustomize, see [Configure Istio with PolicyGenerator](
 
 ### Prevent self-signed CA fallback
 
-The policy sample waits for `Secret/cacerts` to become available in the control-plane namespace before creating the Istio CR and east-west gateway. This ensures that a new cluster does not start istiod without the addon's plug-in CA. The check continues until `cacerts` is first created, after which it stops reevaluating. Removing `cacerts` later does not delete the Istio CR or gateway. However, deleting the policy still removes both resources because the enforce templates use `pruneObjectBehavior: DeleteIfCreated`.
+With addon-managed trust, both policy samples wait for the addon's `cacerts` Secret before installing Istio and the east-west gateway.
+This prevents Istio from falling back to a self-signed CA while certificates are being distributed.
 
-This gate applies only to meshes with addon-managed trust (`spec.security.trust.certManager.issuerRef.name`). For meshes without trust, no `cacerts` Secret is created, so remove the cacerts check template and both `extraDependencies` blocks from the sample.
+Without addon-managed trust, the samples skip this wait.
+You are responsible for configuring shared trust for cross-cluster communication.
+
+The wait applies only during installation. Removing `cacerts` afterward does not delete Istio or the gateway.
+Deleting the policy still removes the resources it created.
 
 If you install Istio outside these policy samples, the gate does not apply. With Istio 1.32 or later, set `PILOT_DISABLE_SELF_SIGNED_CA: "true"` in the Istio CR. For earlier versions, wait until `secret/cacerts` is available in the control-plane namespace before applying the Istio CR.
 

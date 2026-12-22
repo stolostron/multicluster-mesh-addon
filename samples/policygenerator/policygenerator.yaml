@@ -9,10 +9,7 @@
 # Copy the directory and edit those values for a different setup.
 # See docs/istio-policygenerator.md#build-and-apply for the full procedure.
 #
-# The generated policy includes an inform cacerts check and makes the Istio CR
-# and gateway wait until Secret/cacerts exists. This is only for meshes with
-# addon-managed trust. Without trust, remove the cacerts manifest below.
-# orderManifests chains the generated templates: cacerts, then Istio, then gateway.
+# If the add-on manages trust, wait for certificates before installing Istio and the east-west gateway.
 #
 # The Istio manifests create the cluster-scoped Istio/default resource.
 # This sample is intended for one mesh per spoke. If multiple meshes share a hub
