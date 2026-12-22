@@ -1,5 +1,4 @@
 # East-west gateway with hub templates.
-# The hub templates resolve the per-cluster values from the policy's metadata and the cluster's labels.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:

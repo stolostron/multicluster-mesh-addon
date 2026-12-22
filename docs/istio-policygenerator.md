@@ -1,6 +1,7 @@
 # Configure Istio with PolicyGenerator
 
 Use the PolicyGenerator Kustomize plugin to manage Istio configuration as code.
+The samples generate the policies for the operator, IstioCNI, and the Istio control plane from plain manifests.
 
 The samples configure sidecar mode only. For ambient mode, see [Customize Istio](user-guide.md#customize-istio).
 
@@ -10,14 +11,15 @@ This page covers the [PolicyGenerator] + Kustomize approach for users who manage
 
 - The [PolicyGenerator Kustomize plugin][PolicyGenerator] must be installed. For ACM, the CLI is available from the OpenShift console. See [Red Hat's download instructions][policygenerator-download]. Follow the [installation instructions][policygenerator-install] to set up the local Kustomize plugin.
 - The governance-policy-framework and config-policy-controller add-ons must be enabled on the managed clusters. See [Install the Service Mesh Operator](operator-installation.md) for setup.
-- The MultiClusterMesh must be created and reporting `status.controlPlaneNamespace`.
-- The generated policy gates the Istio CR on `Secret/cacerts`, so the mesh must use addon-managed trust (`spec.security.trust.certManager.issuerRef.name`). When not using the trust, remove the `cacerts.yaml` manifest from the `policies[].manifests` list.
-- Compatible Gateway API CRDs are available on each spoke. If they are not already present, see [Install Gateway API CRDs](operator-installation.md#install-gateway-api-crds).
+- The operator bundle additionally requires OperatorPolicy enabled on the config-policy-controller add-on (the `operator-policy-disabled=false` annotation on its ManagedClusterAddOn).
+- The istio bundle requires a MultiClusterMesh that is created and reporting `status.controlPlaneNamespace`, and compatible Gateway API CRDs on each spoke. If the CRDs are not already present, see [Install Gateway API CRDs](operator-installation.md#install-gateway-api-crds).
+- The istio bundle gates the Istio CR on `Secret/cacerts`, so the mesh must use addon-managed trust (`spec.security.trust.certManager.issuerRef.name`). When not using the trust, remove the `cacerts.yaml` manifest from the `policies[].manifests` list.
 
 ## How it works
 
 PolicyGenerator is a Kustomize plugin that reads Kubernetes manifest files and wraps them into `Policy`, `ConfigurationPolicy`, and `PlacementBinding` objects. The manifests can contain [hub templates][hub-templates] that the governance-policy-propagator resolves per cluster at propagation time.
 
+The operator and IstioCNI manifests are static and identical on every cluster.
 The Istio manifests use hub templates to read the control plane namespace from the MultiClusterMesh status and to derive per-cluster values:
 
 | Variable | Hub template |
@@ -30,42 +32,67 @@ The Istio manifests use hub templates to read the control plane namespace from t
 The templates use the root Policy's namespace and mesh-name label. The Policy must be in the same namespace as the MultiClusterMesh, because the default hub-template resolver restricts `lookup` to the policy namespace.
 
 The generated policy also includes an inform ConfigurationPolicy that waits for `Secret/cacerts`. `orderManifests` chains the templates so that the Istio template depends on the cacerts check, and the gateway depends on the Istio template. The check stops reevaluating after its first success, meaning that removing cacerts later does not delete the Istio CR. However, deleting the policy still prunes it because the enforce templates use `DeleteIfCreated`.
+The bundle also generates `policy-istio-readiness`, an inform policy that reports Compliant once the control plane reports Ready and the gateway Programmed.
 
 ## Sample directory structure
 
-The `samples/policygenerator/` directory provides a working example:
+The `samples/policygenerator/` directory provides three bundles, each with distinct manifest files for its resources:
 
 ```
 samples/policygenerator/
-  kustomization.yaml           # references policygenerator.yaml as a generator
-  policygenerator.yaml         # PolicyGenerator CR defining policies and manifests
-  istio-manifests/
-    cacerts.yaml               # Secret check that gates the Istio CR
-    istio.yaml                 # Istio CR with hub templates
-    eastwest-gateway.yaml      # Gateway with hub templates
+  istio/                       # Istio control plane bundle, per mesh
+  operator/                    # operator policy bundle, per platform
+    sail/                      # Sail operator on vanilla Kubernetes
+    ossm/                      # OSSM operator on OpenShift
+  istiocni/                    # IstioCNI policy bundle, OpenShift and ambient
 ```
 
-> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately using the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample with a Placement covering all clusters that need CNI.
+> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately with the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample or the [istiocni bundle](../samples/policygenerator/istiocni/policygenerator.yaml), with a Placement covering all clusters that need CNI.
 
-When CNI is used, wait for the CNI policy to report `Compliant` before deploying mesh workloads.
+When CNI is used, wait for the IstioCNI policies to report `Compliant` before deploying mesh workloads.
 This includes checking that `IstioCNI/default` reports `Ready=True`.
 See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the apply and wait commands.
 
 ## Build and apply
 
-The sample targets the `mesh-system` namespace, the `sample-mesh` mesh, and the `mesh-placement` Placement.
-If yours differ, edit `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, and `policyDefaults.placement.placementName` in `policygenerator.yaml` before building, and use that namespace in the -n flags below.
+Build and apply the bundles; the policies reconcile and converge automatically:
 
-Build the sample directory and apply the bundle:
+Pick the operator that matches your platform, `sail/` on vanilla Kubernetes or `ossm/` on OpenShift:
 
 ```bash
-kustomize build --enable-alpha-plugins samples/policygenerator \
+kustomize build --enable-alpha-plugins samples/policygenerator/operator/ossm \
+  | kubectl apply -n mesh-system -f -
+
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-ossm-operator -n mesh-system --timeout=15m
+```
+
+On vanilla Kubernetes, build `samples/policygenerator/operator/sail` instead and wait for `policy-sail-operator`.
+
+On OpenShift, or for ambient mode, apply the IstioCNI bundle:
+
+```bash
+kustomize build --enable-alpha-plugins samples/policygenerator/istiocni \
+  | kubectl apply -n mesh-system -f -
+
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istiocni -n mesh-system --timeout=10m
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istiocni-readiness -n mesh-system --timeout=10m
+```
+
+Apply the Istio control plane bundle:
+
+```bash
+kustomize build --enable-alpha-plugins samples/policygenerator/istio \
   | kubectl apply -n mesh-system -f -
 ```
 
 For additional Istio settings and the sample file to edit, see [Customize Istio](user-guide.md#customize-istio).
 
-The generated `policy-istio` remains a single Policy with one PlacementBinding, containing the latched cacerts check along with the enforce Istio and gateway templates. The ConfigurationPolicy names are derived from `policies[].name`, resulting in `policy-istio`, `policy-istio2`, and `policy-istio3` in this example.
+The generated `policy-istio` contains the latched cacerts check along with the enforce Istio and gateway templates.
+The ConfigurationPolicy names derive from `policies[].name`, resulting in `policy-istio`, `policy-istio2`, and `policy-istio3` in this example.
+The bundle also generates `policy-istio-readiness`, whose inform checks gate the bundle's Compliant on the control plane being Ready and the gateway Programmed.
 
 Check the generated policies:
 
@@ -73,39 +100,42 @@ Check the generated policies:
 kubectl get policy -n mesh-system
 ```
 
-Wait for compliance:
+Wait for compliance; the enforce policy applies the manifests and the readiness policy reports `Compliant` only once the control planes are up and the gateways are programmed:
 
 ```bash
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
   policy/policy-istio -n mesh-system --timeout=15m
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-readiness -n mesh-system --timeout=15m
 ```
 
 ## Per-environment customization
 
+These steps apply to the istio bundle; the operator and IstioCNI bundles are per fleet and shared across meshes.
+
 PolicyGenerator requires all manifest paths to be within the build directory tree.
 Set each environment's namespace, Placement, and mesh-name label in its copy of `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the policy's metadata.
 
-If multiple meshes share a hub namespace, set `policies[].name` to a unique value for each mesh, for example `policy-istio-sample-mesh`.
-In a single-policy build the PlacementBinding name derives from the policy name, so unique policy names also keep the bindings unique.
+If multiple meshes share a hub namespace, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh, for example `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
 The generated ConfigurationPolicy names also derive from `policies[].name`, so unique policy names keep the templates distinct on a spoke the meshes share.
-Unique names separate hub resources and the generated templates, not the Istio objects themselves.
+Like the Istio objects themselves, that means the bundle serves one mesh per spoke.
 For other changes to the Istio values, such as enabling DNS capture for services that exist only in remote clusters, see [Customize Istio](user-guide.md#customize-istio).
 
-Copy the `samples/policygenerator/` directory for each environment and set the values in its `policygenerator.yaml`:
+Copy the `samples/policygenerator/istio/` directory for each environment and set the values in its `policygenerator.yaml`:
 
 ```
 my-mesh-config/
   production/
     kustomization.yaml
     policygenerator.yaml         # production namespace, Placement, and mesh-name label
-    istio-manifests/
+    manifests/
       cacerts.yaml
       istio.yaml
       eastwest-gateway.yaml
   staging/
     kustomization.yaml
     policygenerator.yaml         # staging namespace, Placement, and mesh-name label
-    istio-manifests/
+    manifests/
       cacerts.yaml
       istio.yaml
       eastwest-gateway.yaml
@@ -125,11 +155,13 @@ See the [ACM PolicyGenerator documentation][PolicyGenerator] and [managing clust
 
 ## Cleanup
 
-Delete the generated policy and its binding on the hub. Use the namespace configured in `policyDefaults.namespace`. If you changed the generated resource names, use those names instead:
+The operator and IstioCNI policies are fleet-scoped and typically outlive the mesh; deleting them removes the operator or CNI from every selected cluster, so skip them when tearing down only a single mesh.
+
+Delete the generated Istio policies and their binding on the hub. Use the namespace configured in `policyDefaults.namespace`. If you changed the generated resource names, use those names instead:
 
 ```bash
-kubectl delete policy policy-istio -n mesh-system
-kubectl delete placementbinding binding-policy-istio -n mesh-system
+kubectl delete policy policy-istio policy-istio-readiness -n mesh-system
+kubectl delete placementbinding binding-istio -n mesh-system
 ```
 
 The generated enforce templates set `pruneObjectBehavior: DeleteIfCreated`.

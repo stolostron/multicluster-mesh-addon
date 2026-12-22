@@ -1,0 +1,19 @@
+# Generates the Sail operator policy (policy-sail-operator) on vanilla Kubernetes clusters.
+# See samples/policygenerator/README.md for the common setup and the full build procedure.
+#
+# The operator policy is a cluster-level prerequisite applied once per fleet, not per mesh.
+# In this example we bind it to the sample mesh-placement, but real deployments should use a placement not tied to any mesh.
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: operator
+policyDefaults:
+  namespace: mesh-system
+  remediationAction: enforce
+  severity: medium
+  placement:
+    placementName: mesh-placement
+policies:
+  - name: policy-sail-operator
+    manifests:
+      - path: manifests/sail.yaml

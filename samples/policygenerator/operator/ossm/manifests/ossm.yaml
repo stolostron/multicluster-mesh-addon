@@ -1,0 +1,20 @@
+# Installs the OpenShift Service Mesh (OSSM) operator on OpenShift clusters.
+#
+# Optional version pinning (replace upgradeApproval Automatic with None when restricting upgrades to listed versions):
+#   subscription.startingCSV: servicemeshoperator3.v3.0.0
+#   versions: [servicemeshoperator3.v3.0.0]
+apiVersion: policy.open-cluster-management.io/v1beta1
+kind: OperatorPolicy
+metadata:
+  name: ossm-operator
+spec:
+  remediationAction: enforce
+  severity: medium
+  complianceType: musthave
+  upgradeApproval: Automatic
+  subscription:
+    namespace: multicluster-mesh-operator
+    name: servicemeshoperator3
+    source: redhat-operators
+    sourceNamespace: openshift-marketplace
+    channel: stable

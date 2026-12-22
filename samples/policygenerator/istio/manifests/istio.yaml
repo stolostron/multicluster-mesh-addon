@@ -1,15 +1,12 @@
 # Istio control plane with hub templates.
-# The hub templates resolve the per-cluster values from the policy's metadata and the cluster's labels.
 #
-# This sample configures sidecar mode only. For ambient mode, see
-# docs/user-guide.md#customize-istio.
+# This sample configures sidecar mode only. For ambient mode, see docs/user-guide.md#customize-istio.
 #
-# This is a minimal template. Add fields under spec.values to match your mesh
-# requirements (e.g. meshConfig.discoverySelectors, pilot settings, proxy
-# resource limits). See the Sail operator API reference for all available fields.
+# This is a minimal template.
+# Add fields under spec.values to match your mesh requirements (e.g. meshConfig.discoverySelectors, pilot settings, proxy resource limits).
+# See the Sail operator API reference for all available fields.
 #
-# The generated policy waits for Secret/cacerts before creating this CR; see
-# the cacerts manifest and extraDependencies in policygenerator.yaml.
+# The generated policy waits for Secret/cacerts before creating this CR; see the cacerts manifest and orderManifests in policygenerator.yaml.
 apiVersion: sailoperator.io/v1
 kind: Istio
 metadata:

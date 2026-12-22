@@ -1,0 +1,9 @@
+# Inform-mode readiness check: the policy stays NonCompliant until the IstioCNI Ready condition is true, without enforcing status fields.
+apiVersion: sailoperator.io/v1
+kind: IstioCNI
+metadata:
+  name: default
+status:
+  conditions:
+    - type: Ready
+      status: "True"

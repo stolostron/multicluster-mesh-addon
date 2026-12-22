@@ -271,7 +271,7 @@ Use the sample for your configuration path:
 | Configuration path | File to edit |
 |---|---|
 | ACM policies | The Istio `objectDefinition` in [samples/policy-istio-control-plane.yaml](../samples/policy-istio-control-plane.yaml) |
-| PolicyGenerator | [samples/policygenerator/istio-manifests/istio.yaml](../samples/policygenerator/istio-manifests/istio.yaml) |
+| PolicyGenerator | [samples/policygenerator/istio/manifests/istio.yaml](../samples/policygenerator/istio/manifests/istio.yaml) |
 
 Make these changes before applying the policy or building with PolicyGenerator.
 
