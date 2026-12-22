@@ -117,7 +117,7 @@ The sample matches both labels because a MultiClusterMesh name is unique only wi
 
 You can use your own namespace labels in `discoverySelectors`. On each spoke, make sure each mesh selects its own control plane and application namespaces. Keep the two meshes' selections disjoint. If they overlap, both control planes can try to manage the `istio-ca-root-cert` ConfigMap in the same namespace.
 
-Discovery selectors provide soft multi-tenancy. Each istiod still watches namespaces cluster-wide and filters which objects it processes. Use an Istio `AuthorizationPolicy` to control which workloads can communicate. [Deploying multiple service meshes on a single cluster (OSSM)](https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.3/html/installing/ossm-deploying-multiple-service-meshes-on-single-cluster) · [Istio configuration scoping](https://istio.io/latest/docs/ops/configuration/mesh/configuration-scoping/)
+Discovery selectors provide soft multi-tenancy. Each istiod still watches namespaces cluster-wide and filters which objects it processes. Use an Istio `AuthorizationPolicy` to control which workloads can communicate. [Focus mesh resources on specific namespaces (OSSM)](https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.5/configure-ossm_scoping_service_mesh_with_discoveryselectors) · [Istio configuration scoping](https://istio.io/latest/docs/ops/configuration/mesh/configuration-scoping/)
 
 In `istio-manifests/eastwest-gateway.yaml`, add `istio.io/rev: mcm-team-a` or `istio.io/rev: mcm-team-b` alongside the existing network label under `metadata.labels`. Both Gateways can use the name `eastwestgateway` because they live in separate control plane namespaces.
 
