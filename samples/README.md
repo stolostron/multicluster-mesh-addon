@@ -43,10 +43,11 @@ Pre-built ACM policies that configure the Istio control plane on managed cluster
 
 | Manifest | Purpose |
 |----------|---------|
-| [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Istio CR + east-west Gateway, gated on `Secret/cacerts` (hub templates resolve per-cluster values) |
+| [policy-istio-control-plane.yaml](policy-istio-control-plane.yaml) | Installs Istio and the east-west gateway; waits for addon-managed certificates when configured |
 | [policy-istiocni.yaml](policy-istiocni.yaml) | IstioCNI namespace + CR + readiness check (cluster-level prerequisite for OpenShift and ambient; apply once, not per mesh) |
 
-The control-plane policy ensures that the Istio CR is created only when `Secret/cacerts` is available. Use this approach for meshes with addon-managed trust. For meshes without trust, remove the cacerts check template and both `extraDependencies` blocks.
+With addon-managed trust, installation waits for the addon's certificates. Otherwise, it skips this wait automatically.
+Without addon-managed trust, you are responsible for configuring shared trust for cross-cluster communication.
 
 The samples use the `sample-mesh` mesh and `mesh-placement` Placement names from the user guide. If your mesh or Placement has a different name, set the `mesh.open-cluster-management.io/mesh-name` label on the Policy (it drives the mesh lookup, trust domain, and mesh ID), edit the Placement reference, and rename the Policy and PlacementBinding when they would collide. The ConfigurationPolicy names are derived from the Policy name, so every mesh that selects the same spoke needs a unique Policy name:
 
@@ -66,7 +67,7 @@ Decomposed manifests with hub templates for use with the [PolicyGenerator Kustom
 | [policygenerator/policygenerator.yaml](policygenerator/policygenerator.yaml) | PolicyGenerator CR defining policies |
 | [policygenerator/istio-manifests/istio.yaml](policygenerator/istio-manifests/istio.yaml) | Istio CR with hub templates |
 | [policygenerator/istio-manifests/eastwest-gateway.yaml](policygenerator/istio-manifests/eastwest-gateway.yaml) | East-west Gateway with hub templates |
-| [policygenerator/istio-manifests/cacerts.yaml](policygenerator/istio-manifests/cacerts.yaml) | `Secret/cacerts` check that gates the Istio CR |
+| [policygenerator/istio-manifests/cacerts.yaml](policygenerator/istio-manifests/cacerts.yaml) | Waits for certificates before installation if the add-on manages trust |
 
 IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
 

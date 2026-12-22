@@ -14,12 +14,7 @@
 # Edit the label value, Placement reference, and the Policy and
 # PlacementBinding names if yours differ.
 #
-# The policy gates the Istio CR and gateway on Secret/cacerts in the control
-# plane namespace, so a new cluster does not start istiod before the addon
-# distributes trust. This gate is only for meshes with addon-managed trust
-# (spec.security.trust.certManager.issuerRef.name). Without trust, no cacerts
-# Secret is created: remove the cacerts check template and the extraDependencies
-# from the two enforce templates.
+# If the add-on manages trust, wait for certificates before installing Istio and the east-west gateway.
 #
 # Before applying:
 #   1. The addon must have created the MultiClusterMesh and populated
@@ -82,15 +77,20 @@ spec:
           evaluationInterval:
             compliant: never
             noncompliant: watch
-          object-templates:
+          object-templates-raw: |
+            {{hub $mesh := lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name") hub}}
+            {{hub if (dig "spec" "security" "trust" "certManager" "issuerRef" "name" "" $mesh) hub}}
             - complianceType: musthave
               objectDefinition:
                 apiVersion: v1
                 kind: Secret
                 metadata:
                   name: cacerts
-                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
+                  namespace: '{{hub $mesh.status.controlPlaneNamespace hub}}'
                 type: kubernetes.io/tls
+            {{hub else hub}}
+            []
+            {{hub end hub}}
     - extraDependencies:
         # Update this name if you rename the Policy.
         - apiVersion: policy.open-cluster-management.io/v1
