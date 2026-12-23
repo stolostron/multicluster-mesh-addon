@@ -14,6 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # We use kubectl wait with combined --for flags, which need kubectl 1.36+
 MIN_KUBECTL_VERSION=1.36
+OCM_BOOTSTRAP_TIMEOUT="${OCM_BOOTSTRAP_TIMEOUT:-900}"
 HUB="hub"
 read -r -a SPOKE_CLUSTERS <<< "${SPOKE_CLUSTERS:-cluster1 cluster2}"
 declare -A SPOKE_CLUSTER_INDEX=()
@@ -235,7 +236,7 @@ setup_test_issuer() {
 
 init_ocm() {
     log "Initializing OCM hub on cluster: ${HUB}"
-    on "${HUB}" "${CLUSTERADM}" init --feature-gates=ManifestWorkReplicaSet=true --wait
+    on "${HUB}" "${CLUSTERADM}" init --feature-gates=ManifestWorkReplicaSet=true --wait --timeout="${OCM_BOOTSTRAP_TIMEOUT}"
 
     log "Waiting for OCM hub components to be ready..."
     on "${HUB}" kubectl wait --for=condition=Available \
@@ -277,7 +278,8 @@ join_clusters() {
     on "${HUB}" retry "${CLUSTERADM}" accept \
         --clusters="$(join_by_comma "${SPOKE_CLUSTERS[@]}")" \
         --skip-approve-check \
-        --wait
+        --wait \
+        --timeout="${OCM_BOOTSTRAP_TIMEOUT}"
 
     log "Waiting for ManagedCluster conditions..."
     for cluster in "${SPOKE_CLUSTERS[@]}"; do
@@ -286,10 +288,10 @@ join_clusters() {
             --timeout=120s
         on "${HUB}" retry kubectl wait managedcluster/"${cluster}" \
             --for=condition=ManagedClusterJoined=True \
-            --timeout=300s
+            --timeout="${OCM_BOOTSTRAP_TIMEOUT}s"
         on "${HUB}" retry kubectl wait managedcluster/"${cluster}" \
             --for=condition=ManagedClusterConditionAvailable=True \
-            --timeout=300s
+            --timeout="${OCM_BOOTSTRAP_TIMEOUT}s"
         log "Cluster ${cluster} joined, accepted, and available"
     done
 
