@@ -14,10 +14,12 @@
 # addon-managed trust. Without trust, remove the cacerts manifest below.
 # orderManifests chains the generated templates: cacerts, then Istio, then gateway.
 #
-# The Istio manifests create the cluster-scoped Istio/default resource.
-# This sample is intended for one mesh per spoke. If multiple meshes share a hub
-# namespace, set policies[].name below to a unique value per mesh; the generated
-# ConfigurationPolicy and PlacementBinding names follow it.
+# The unmodified sample creates the cluster-scoped Istio/default resource and
+# targets one mesh per spoke. For shared spokes, follow docs/multiple-meshes.md
+# to use a per-mesh Istio CR name and configure revisions and discovery selectors.
+# If meshes share a hub namespace or select the same spoke, set policies[].name
+# below to a unique value per mesh; the generated ConfigurationPolicy and
+# PlacementBinding names follow it, so the hub and spoke resources do not collide.
 #
 # IstioCNI (OpenShift/ambient) is a cluster-level prerequisite and should be
 # managed separately. See samples/policy-istiocni.yaml.
