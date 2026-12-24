@@ -52,48 +52,11 @@ In this example, the administrator of the ACM hub cluster creates both hub names
 
 The hub administrator applies ACM policies on the hub to install the Sail or OSSM operator once per spoke and create `IstioCNI/default` on spokes that require it. Both meshes share these components. For a direct installation, the managed cluster administrator installs them on the spoke. [Operator installation](operator-installation.md) · [PolicyGenerator prerequisites](istio-policygenerator.md#prerequisites)
 
-The hub administrator applies the following Role and RoleBinding in `team-a-ns`. Team A's mesh administrators can then manage their mesh, trust chain, and Placement, and check which clusters the Placement selects. Repeat for Team B with its namespace and mesh administrator group. Give other team members read-only access as needed.
-
-```yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: mesh-admin
-  namespace: team-a-ns
-rules:
-  - apiGroups: ["mesh.open-cluster-management.io"]
-    resources: ["multiclustermeshes"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["cluster.open-cluster-management.io"]
-    resources: ["placements"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["cluster.open-cluster-management.io"]
-    resources: ["placementdecisions"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["cert-manager.io"]
-    resources: ["issuers", "certificates"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: mesh-admin-team-a
-  namespace: team-a-ns
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: mesh-admin
-subjects:
-  - apiGroup: rbac.authorization.k8s.io
-    kind: Group
-    name: team-a-mesh-admins
-```
-
-Each team's mesh administrators apply the issuer sample in their hub namespace to create a separate root CA. They create the MultiClusterMesh from their row with `spec.placementRef.name: mesh-placement` and the local `mesh-root-ca` Issuer. Use distinct mesh names because the name determines the trust domain. Before installing Istio, confirm that each Placement selects both spokes and each mesh reports `Ready=True`. Its derived namespace is in `status.controlPlaneNamespace`. [Trust chain](user-guide.md#step-3-create-a-trust-chain) · [MultiClusterMesh example](user-guide.md#step-6-create-a-multiclustermesh) · [Verify the setup](user-guide.md#step-7-verify-the-setup)
+The hub administrator applies the issuer sample in each hub namespace to create a separate root CA. They create the MultiClusterMesh from the table row for that namespace with `spec.placementRef.name: mesh-placement` and the local `mesh-root-ca` Issuer. Use distinct mesh names because the name determines the trust domain. Before installing Istio, confirm that each Placement selects both spokes and each mesh reports `Ready=True`. Its derived namespace is in `status.controlPlaneNamespace`. [Trust chain](user-guide.md#step-3-create-a-trust-chain) · [MultiClusterMesh example](user-guide.md#step-6-create-a-multiclustermesh) · [Verify the setup](user-guide.md#step-7-verify-the-setup)
 
 ## Configure the two PolicyGenerator builds
 
-Copy `samples/policygenerator/` once per team. In each copy's `policygenerator.yaml`, use its table row to set `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, `policyDefaults.placement.placementName`, and `policies[].name`. The distinct policy names give the generated ConfigurationPolicies unique names on the shared spokes. [Per-environment customization](istio-policygenerator.md#per-environment-customization)
+Copy `samples/policygenerator/` to `meshes/team-a` and `meshes/team-b`. In each copy's `policygenerator.yaml`, use its table row to set `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, `policyDefaults.placement.placementName`, and `policies[].name`. The distinct policy names give the generated ConfigurationPolicies unique names on the shared spokes. [Per-environment customization](istio-policygenerator.md#per-environment-customization)
 
 In each copy's `istio-manifests/istio.yaml`, merge the following fields into the sample. The values shown are for Team A. For Team B, use `mcm-team-b` and `team-b-ns`. Preserve the sample's hub templates for the control plane namespace, trust domain, mesh ID, cluster name, and network.
 
@@ -121,15 +84,28 @@ Discovery selectors provide soft multi-tenancy. Each istiod still watches namesp
 
 In `istio-manifests/eastwest-gateway.yaml`, add `istio.io/rev: mcm-team-a` or `istio.io/rev: mcm-team-b` alongside the existing network label under `metadata.labels`. Both Gateways can use the name `eastwestgateway` because they live in separate control plane namespaces.
 
-The hub administrator builds each team's directory locally, applies the generated Policy and PlacementBinding to that team's hub namespace, and checks compliance using the policy name from the table. [Build and apply](istio-policygenerator.md#build-and-apply)
+The hub administrator builds each directory locally, applies the generated Policy and PlacementBinding to that team's hub namespace, and waits for the policy from the table to report `Compliant`. [Build and apply](istio-policygenerator.md#build-and-apply)
+
+```bash
+kustomize build --enable-alpha-plugins meshes/team-a \
+  | kubectl apply -n team-a-ns -f -
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-team-a -n team-a-ns --timeout=15m
+```
+
+```bash
+kustomize build --enable-alpha-plugins meshes/team-b \
+  | kubectl apply -n team-b-ns -f -
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-team-b -n team-b-ns --timeout=15m
+```
 
 ## Check both control planes before enrolling workloads
 
-The generated policies can report `Compliant` while istiod is still starting. Before creating or restarting application pods, run the following checks on **each spoke**. Set `SPOKE_CONTEXT` to its kubeconfig context.
+The generated policies can report `Compliant` while istiod is still starting. Before creating or restarting application pods, run the following checks on **each spoke**. Replace the example context name with the spoke's kubeconfig context, and repeat for the other spoke.
 
 ```bash
-export KUBECONFIG="$PWD/.kube/hub.config:$PWD/.kube/cluster1.config:$PWD/.kube/cluster2.config"
-SPOKE_CONTEXT=kind-cluster1
+SPOKE_CONTEXT=context-for-cluster1
 ```
 
 Wait for both control planes and check their active revisions.
@@ -172,6 +148,54 @@ kubectl --context "$SPOKE_CONTEXT" label namespace app-team-a \
   istio.io/rev=mcm-team-a
 ```
 
+After the new pods are running, confirm that they joined Team A's revision. Each pod's `sidecar.istio.io/status` annotation should list the `istio-proxy` container and revision `mcm-team-a`. Repeat for Team B with its namespace and revision.
+
+```bash
+kubectl --context "$SPOKE_CONTEXT" -n app-team-a get pods \
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.annotations.sidecar\.istio\.io/status}{"\n"}{end}'
+```
+
 ## Remove one mesh
 
-Retire or migrate the departing mesh's workloads before removing its control plane. The hub administrator deletes the Policy and PlacementBinding generated from that team's build directory and waits for pruning of the Istio CR and Gateway on both spokes. The team's mesh administrators can then delete their MultiClusterMesh. Keep the shared operator and `IstioCNI/default` resource for the remaining mesh. [PolicyGenerator cleanup](istio-policygenerator.md#cleanup)
+Retire or migrate the departing mesh's workloads before removing its control plane. The hub administrator deletes the Policy and PlacementBinding generated from `meshes/team-a` or `meshes/team-b` and waits for pruning of the Istio CR and Gateway on both spokes, then deletes that mesh's MultiClusterMesh. Keep the shared operator and `IstioCNI/default` resource for the remaining mesh. [PolicyGenerator cleanup](istio-policygenerator.md#cleanup)
+
+## Delegate mesh administration (optional)
+
+The steps above use one hub administrator for both meshes. The hub administrator remains responsible for ManagedClusterSet membership and bindings, the shared operator and IstioCNI, and each team's generated Policy and PlacementBinding. Those policies create cluster-scoped Istio resources on the shared spokes. The managed cluster administrator labels application namespaces on each spoke. [Enroll workloads](#enroll-workloads)
+
+To let a team administer only its own namespace, the hub administrator applies the following Role and RoleBinding in `team-a-ns`. Team A's mesh administrators can then manage their mesh, trust chain, and Placement, and check which clusters the Placement selects. When a mesh is removed, they delete the MultiClusterMesh after the hub administrator has deleted that team's Policy and PlacementBinding. Repeat for Team B with its namespace and mesh administrator group. Give other team members read-only access as needed.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mesh-admin
+  namespace: team-a-ns
+rules:
+  - apiGroups: ["mesh.open-cluster-management.io"]
+    resources: ["multiclustermeshes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["cluster.open-cluster-management.io"]
+    resources: ["placements"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["cluster.open-cluster-management.io"]
+    resources: ["placementdecisions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["issuers", "certificates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mesh-admin-team-a
+  namespace: team-a-ns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mesh-admin
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: team-a-mesh-admins
+```
