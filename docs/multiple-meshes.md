@@ -50,7 +50,7 @@ Each istiod runs in its mesh's control plane namespace alongside that mesh's eas
 
 In this example, the administrator of the ACM hub cluster creates both hub namespaces and assigns `cluster1` and `cluster2` to the shared ManagedClusterSet. The hub administrator applies `samples/mesh-placement.yaml` in each namespace to create the ManagedClusterSetBinding and the initial `mesh-placement` Placement. Creating each binding requires cluster-scoped `create` permission on `managedclustersets/bind` for the shared set. [Placement setup](user-guide.md#step-4-create-a-placement) · [OCM ClusterSet permissions](https://open-cluster-management.io/docs/concepts/cluster-inventory/managedclusterset/#clusterset-rbac-permission-control)
 
-The hub administrator applies ACM policies on the hub to install the Sail or OSSM operator once per spoke and create `IstioCNI/default` on spokes that require it. Both meshes share these components. For a direct installation, the managed cluster administrator installs them on the spoke. [Operator installation](operator-installation.md) · [PolicyGenerator prerequisites](istio-policygenerator.md#prerequisites)
+The hub administrator applies ACM policies on the hub to install the Sail or OSSM operator once per spoke and create `IstioCNI/default` on spokes that require it. Both meshes share these components, so the hub administrator applies these policies in a separate hub namespace they own, such as `mesh-infra`, with its own ManagedClusterSetBinding and a Placement that selects both spokes. Edit the `placementRef` in the operator and IstioCNI samples to use that Placement instead of `mesh-placement`. If these policies used a team's `mesh-placement`, removing a spoke from that Placement would remove the policies from that spoke. Because the IstioCNI policy sets `pruneObjectBehavior: DeleteIfCreated`, that also deletes `IstioCNI/default` and the `istio-cni` namespace, which the other mesh may still need. For a direct installation, the managed cluster administrator installs them on the spoke. [Operator installation](operator-installation.md) · [Step 8: Configure Istio](user-guide.md#step-8-configure-istio) · [PolicyGenerator prerequisites](istio-policygenerator.md#prerequisites)
 
 The hub administrator applies the issuer sample in each hub namespace to create a separate root CA. They create the MultiClusterMesh from the table row for that namespace with `spec.placementRef.name: mesh-placement` and the local `mesh-root-ca` Issuer. Use distinct mesh names because the name determines the trust domain. Before installing Istio, confirm that each Placement selects both spokes and each mesh reports `Ready=True`. Its derived namespace is in `status.controlPlaneNamespace`. [Trust chain](user-guide.md#step-3-create-a-trust-chain) · [MultiClusterMesh example](user-guide.md#step-6-create-a-multiclustermesh) · [Verify the setup](user-guide.md#step-7-verify-the-setup)
 
@@ -161,9 +161,9 @@ Retire or migrate the departing mesh's workloads before removing its control pla
 
 ## Delegate mesh administration (optional)
 
-The steps above use one hub administrator for both meshes. The hub administrator remains responsible for ManagedClusterSet membership and bindings, the shared operator and IstioCNI, and each team's generated Policy and PlacementBinding. Those policies create cluster-scoped Istio resources on the shared spokes. The managed cluster administrator labels application namespaces on each spoke. [Enroll workloads](#enroll-workloads)
+The steps above use one hub administrator for both meshes. When delegating, the hub administrator keeps ManagedClusterSet membership, the ManagedClusterSetBinding in each team namespace, and the shared operator and IstioCNI policies. Each team's mesh administrators manage their MultiClusterMesh, Placement, trust chain, and generated Istio Policy and PlacementBinding. The managed cluster administrator labels application namespaces on each spoke. [Enroll workloads](#enroll-workloads)
 
-To let a team administer only its own namespace, the hub administrator applies the following Role and RoleBinding in `team-a-ns`. Team A's mesh administrators can then manage their mesh, trust chain, and Placement, and check which clusters the Placement selects. When a mesh is removed, they delete the MultiClusterMesh after the hub administrator has deleted that team's Policy and PlacementBinding. Repeat for Team B with its namespace and mesh administrator group. Give other team members read-only access as needed.
+To let a team administer its own namespace, the hub administrator applies the following Role and RoleBinding in `team-a-ns`. Team A's mesh administrators can then manage their mesh, trust chain, and Placement, check which clusters the Placement selects, and build, apply, and check their PolicyGenerator output as described in [Configure the two PolicyGenerator builds](#configure-the-two-policygenerator-builds). To remove their mesh after its workloads are retired or migrated, they delete their Policy and PlacementBinding, wait for pruning of the Istio CR and Gateway on both spokes, and then delete their MultiClusterMesh. Repeat for Team B with its namespace and mesh administrator group. Give other team members read-only access as needed. [PolicyGenerator cleanup](istio-policygenerator.md#cleanup)
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -183,6 +183,9 @@ rules:
     verbs: ["get", "list", "watch"]
   - apiGroups: ["cert-manager.io"]
     resources: ["issuers", "certificates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["policy.open-cluster-management.io"]
+    resources: ["policies", "placementbindings"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
