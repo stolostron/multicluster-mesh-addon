@@ -411,9 +411,12 @@ init-ocm: $(CLUSTERADM) create-hub ## Initialize hub as OCM control plane
 	$(DEV_ENV_SCRIPT) init-ocm
 
 .PHONY: join-clusters
-join-clusters: $(CLUSTERADM) init-ocm $(addprefix create-,$(SPOKE_CLUSTERS)) ## Register and wait for the configured managed clusters
-	$(call log,Joining clusters to hub)
-	$(DEV_ENV_SCRIPT) join-clusters
+join-clusters: $(addprefix join-cluster-,$(SPOKE_CLUSTERS)) ## Register and wait for the configured managed clusters
+
+.PHONY: $(addprefix join-cluster-,$(SPOKE_CLUSTERS))
+$(addprefix join-cluster-,$(SPOKE_CLUSTERS)): join-cluster-%: $(CLUSTERADM) init-ocm create-%
+	$(call log,Joining cluster to hub: $*)
+	$(DEV_ENV_SCRIPT) join-cluster $*
 
 .PHONY: create-clusterset
 create-clusterset: $(CLUSTERADM) join-clusters ## Create the ManagedClusterSet for the configured clusters
@@ -421,9 +424,17 @@ create-clusterset: $(CLUSTERADM) join-clusters ## Create the ManagedClusterSet f
 	$(DEV_ENV_SCRIPT) create-clusterset
 
 .PHONY: install-governance-policy-framework
-install-governance-policy-framework: join-clusters ## Install governance-policy-framework and enable OperatorPolicy
-	$(call log,Installing governance-policy-framework)
-	$(DEV_ENV_SCRIPT) install-governance-policy-framework
+install-governance-policy-framework: $(addprefix install-governance-policy-framework-,$(SPOKE_CLUSTERS)) ## Install governance-policy-framework and enable OperatorPolicy
+
+.PHONY: install-governance-policy-framework-hub
+install-governance-policy-framework-hub: $(CLUSTERADM) init-ocm
+	$(call log,Installing governance-policy-framework: hub)
+	$(DEV_ENV_SCRIPT) install-governance-policy-framework-hub
+
+.PHONY: $(addprefix install-governance-policy-framework-,$(SPOKE_CLUSTERS))
+$(addprefix install-governance-policy-framework-,$(SPOKE_CLUSTERS)): install-governance-policy-framework-%: $(CLUSTERADM) install-governance-policy-framework-hub join-cluster-%
+	$(call log,Installing governance-policy-framework and OperatorPolicy: $*)
+	$(DEV_ENV_SCRIPT) install-governance-policy-framework $*
 
 .PHONY: install-operator
 # Kind-based make targets default PLATFORM to kind so the Sail OperatorPolicy is applied.
