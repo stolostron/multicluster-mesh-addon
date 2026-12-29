@@ -4,8 +4,9 @@
 #
 # Usage: hack/dev-env.sh <action> [args...]
 # Actions: check-host, create-cluster <name>, install-olm <name>, install-cert-manager,
-#          install-managed-serviceaccount, init-ocm, join-clusters, create-clusterset,
-#          install-governance-policy-framework, install-operator, setup-mesh,
+#          install-managed-serviceaccount, init-ocm, join-cluster <name>, create-clusterset,
+#          install-governance-policy-framework-hub, install-governance-policy-framework <name>,
+#          install-operator, setup-mesh,
 #          install-metallb <name>, install-gateway-api <name>, setup-test-issuer
 
 set -euo pipefail
@@ -247,9 +248,10 @@ init_ocm() {
         -n open-cluster-management-hub --timeout=10m
 }
 
-join_clusters() {
-    require_clusters "${HUB}" "${SPOKE_CLUSTERS[@]}"
-    log "Retrieving hub token..."
+join_cluster() {
+    local cluster="${1}"
+    require_clusters "${HUB}" "${cluster}"
+    log "Retrieving hub token for ${cluster}..."
     local token_json hub_token hub_apiserver
     token_json="$(on "${HUB}" "${CLUSTERADM}" get token -o json)"
     hub_token="$(echo "${token_json}" | jq -r '.["hub-token"]')"
@@ -259,40 +261,30 @@ join_clusters() {
         err "Failed to extract hub token/apiserver from 'clusteradm get token'"
     fi
 
-    for cluster in "${SPOKE_CLUSTERS[@]}"; do
-        if on "${HUB}" kubectl get managedcluster "${cluster}" &>/dev/null; then
-            log "ManagedCluster ${cluster} already exists on hub, skipping join"
-            continue
-        fi
-
+    if on "${HUB}" kubectl get managedcluster "${cluster}" &>/dev/null; then
+        log "ManagedCluster ${cluster} already exists on hub, skipping join"
+    else
         log "Joining ${cluster} to hub..."
         on "${cluster}" retry "${CLUSTERADM}" join \
             --hub-token "${hub_token}" \
             --hub-apiserver "${hub_apiserver}" \
             --cluster-name "${cluster}" \
             --force-internal-endpoint-lookup
-    done
+    fi
 
-    log "Accepting managed clusters on hub..."
+    log "Accepting ${cluster} on hub..."
     on "${HUB}" retry "${CLUSTERADM}" accept \
-        --clusters="$(join_by_comma "${SPOKE_CLUSTERS[@]}")" \
+        --clusters="${cluster}" \
         --skip-approve-check \
         --wait
 
-    log "Waiting for ManagedCluster conditions..."
-    for cluster in "${SPOKE_CLUSTERS[@]}"; do
-        on "${HUB}" retry kubectl wait managedcluster/"${cluster}" \
-            --for=condition=HubAcceptedManagedCluster=True \
-            --timeout=120s
-        on "${HUB}" retry kubectl wait managedcluster/"${cluster}" \
-            --for=condition=ManagedClusterJoined=True \
-            --timeout=300s
-        on "${HUB}" retry kubectl wait managedcluster/"${cluster}" \
-            --for=condition=ManagedClusterConditionAvailable=True \
-            --timeout=300s
-        log "Cluster ${cluster} joined, accepted, and available"
-    done
-
+    log "Waiting for ManagedCluster ${cluster} conditions..."
+    on "${HUB}" retry kubectl wait managedcluster/"${cluster}" \
+        --for=condition=HubAcceptedManagedCluster=True \
+        --for=condition=ManagedClusterJoined=True \
+        --for=condition=ManagedClusterConditionAvailable=True \
+        --timeout=5m
+    log "Cluster ${cluster} joined, accepted, and available"
 }
 
 create_clusterset() {
@@ -313,87 +305,75 @@ create_clusterset() {
 }
 
 install_managed_serviceaccount() {
-    require_clusters "${HUB}" "${SPOKE_CLUSTERS[@]}"
+    require_clusters "${HUB}"
     if on "${HUB}" kubectl get deployment managed-serviceaccount-addon-manager -n open-cluster-management-addon &>/dev/null; then
         log "managed-serviceaccount addon already installed on hub"
-    else
-        log "Installing managed-serviceaccount addon on hub..."
-        ${HELM} repo add ocm "https://open-cluster-management.io/helm-charts/" --force-update
-        on "${HUB}" "${HELM}" upgrade --install managed-serviceaccount ocm/managed-serviceaccount \
-            --version "${MSA_VERSION}" \
-            --create-namespace \
-            --namespace open-cluster-management-addon \
-            --wait --timeout 10m
+        return 0
     fi
 
-    log "Waiting for managed-serviceaccount addon manager to be ready..."
-    on "${HUB}" kubectl wait --for=condition=Available \
-        deployment/managed-serviceaccount-addon-manager \
-        -n open-cluster-management-addon --timeout=10m
-
-    log "Waiting for managed-serviceaccount addon on spokes..."
-    for cluster in "${SPOKE_CLUSTERS[@]}"; do
-        on "${HUB}" kubectl wait --for=create --for=condition=Available \
-            managedclusteraddon/managed-serviceaccount \
-            -n "${cluster}" --timeout=10m
-    done
-
+    log "Installing managed-serviceaccount addon on hub..."
+    ${HELM} repo add ocm "https://open-cluster-management.io/helm-charts/" --force-update
+    on "${HUB}" "${HELM}" upgrade --install managed-serviceaccount ocm/managed-serviceaccount \
+        --version "${MSA_VERSION}" \
+        --create-namespace \
+        --namespace open-cluster-management-addon \
+        --wait --timeout 10m
     log "managed-serviceaccount addon installed on hub"
-    on "${HUB}" kubectl get managedclusteraddon -A
 }
 
 MESH_NAMESPACE="mesh-system"
 
-install_governance_policy_framework() {
-    require_clusters "${HUB}" "${SPOKE_CLUSTERS[@]}"
+install_governance_policy_framework_hub() {
+    require_clusters "${HUB}"
 
     if on "${HUB}" kubectl get deployment governance-policy-addon-controller -n open-cluster-management &>/dev/null; then
         log "governance-policy-framework hub addon already installed"
-    else
-        log "Installing governance-policy-framework hub addon..."
-        on "${HUB}" "${CLUSTERADM}" install hub-addon --names governance-policy-framework
+        return 0
     fi
+
+    log "Installing governance-policy-framework hub addon..."
+    on "${HUB}" "${CLUSTERADM}" install hub-addon --names governance-policy-framework
 
     log "Waiting for governance-policy-addon-controller to be ready..."
     on "${HUB}" kubectl wait --for=condition=Available \
         deployment/governance-policy-addon-controller \
         -n open-cluster-management --timeout=10m
+}
 
-    local clusters
-    clusters="$(join_by_comma "${SPOKE_CLUSTERS[@]}")"
+wait_for_addon() {
+    local cluster="${1}" addon="${2}"
+    log "Waiting for ${addon} addon on ${cluster}..."
+    on "${HUB}" kubectl wait --for=create --for=condition=Available \
+        managedclusteraddon/"${addon}" -n "${cluster}" --timeout=10m
+}
 
-    log "Enabling governance-policy-framework on spokes: ${clusters}"
+install_governance_policy_framework() {
+    local cluster="${1}"
+    require_clusters "${HUB}" "${cluster}"
+
+    log "Enabling governance-policy-framework on ${cluster}"
     on "${HUB}" "${CLUSTERADM}" addon enable \
         --names governance-policy-framework \
         --namespace open-cluster-management-agent-addon \
-        --clusters "${clusters}"
+        --clusters "${cluster}"
 
-    log "Enabling config-policy-controller on spokes: ${clusters}"
+    log "Enabling config-policy-controller on ${cluster}"
     on "${HUB}" "${CLUSTERADM}" addon enable \
         --names config-policy-controller \
         --namespace open-cluster-management-agent-addon \
-        --clusters "${clusters}"
+        --clusters "${cluster}"
 
-    for cluster in "${SPOKE_CLUSTERS[@]}"; do
-        log "Waiting for governance-policy-framework addon on ${cluster}..."
-        on "${HUB}" kubectl wait --for=create --for=condition=Available \
-            managedclusteraddon/governance-policy-framework -n "${cluster}" --timeout=10m
+    wait_for_addon "${cluster}" governance-policy-framework
+    wait_for_addon "${cluster}" config-policy-controller
 
-        log "Waiting for config-policy-controller addon on ${cluster}..."
-        on "${HUB}" kubectl wait --for=create --for=condition=Available \
-            managedclusteraddon/config-policy-controller -n "${cluster}" --timeout=10m
+    log "Enabling OperatorPolicy on ${cluster}..."
+    on "${HUB}" kubectl annotate managedclusteraddon/config-policy-controller \
+        -n "${cluster}" operator-policy-disabled=false --overwrite
 
-        log "Enabling OperatorPolicy on ${cluster}..."
-        on "${HUB}" kubectl annotate managedclusteraddon/config-policy-controller \
-            -n "${cluster}" operator-policy-disabled=false --overwrite
+    # Annotation restarts the addon pod; wait until Available again.
+    wait_for_addon "${cluster}" config-policy-controller
 
-        # Annotation restarts the addon pod; wait until Available again.
-        on "${HUB}" kubectl wait managedclusteraddon/config-policy-controller \
-            -n "${cluster}" --for=condition=Available --timeout=10m
-    done
-
-    log "governance-policy-framework and OperatorPolicy ready on all spokes"
-    on "${HUB}" kubectl get managedclusteraddon -A
+    log "governance-policy-framework and OperatorPolicy ready on ${cluster}"
 }
 
 wait_for_policy_compliant() {
@@ -586,20 +566,21 @@ check_kubectl_version
 
 ACTION="${1:-}"
 case "${ACTION}" in
-    check-host)                            check_host ;;
-    create-cluster)                        create_cluster "${2}" ;;
-    install-olm)                           install_olm "${2}" ;;
-    install-cert-manager)                  install_cert_manager ;;
-    install-managed-serviceaccount)        install_managed_serviceaccount ;;
-    init-ocm)                              init_ocm ;;
-    join-clusters)                         join_clusters ;;
-    create-clusterset)                     create_clusterset ;;
-    install-governance-policy-framework)   install_governance_policy_framework ;;
-    install-operator)                      install_operator ;;
-    setup-mesh)                            setup_mesh ;;
-    install-metallb)                       install_metallb "${2}" ;;
-    install-gateway-api)                   install_gateway_api "${2}" ;;
-    setup-test-issuer)                     setup_test_issuer ;;
+    check-host)                              check_host ;;
+    create-cluster)                          create_cluster "${2}" ;;
+    install-olm)                             install_olm "${2}" ;;
+    install-cert-manager)                    install_cert_manager ;;
+    install-managed-serviceaccount)          install_managed_serviceaccount ;;
+    init-ocm)                                init_ocm ;;
+    join-cluster)                            join_cluster "${2}" ;;
+    create-clusterset)                       create_clusterset ;;
+    install-governance-policy-framework-hub) install_governance_policy_framework_hub ;;
+    install-governance-policy-framework)     install_governance_policy_framework "${2}" ;;
+    install-operator)                        install_operator ;;
+    setup-mesh)                              setup_mesh ;;
+    install-metallb)                         install_metallb "${2}" ;;
+    install-gateway-api)                     install_gateway_api "${2}" ;;
+    setup-test-issuer)                       setup_test_issuer ;;
     *)
-        err "Unknown action: '${ACTION}'. Valid: check-host, create-cluster, install-olm, install-cert-manager, install-managed-serviceaccount, init-ocm, join-clusters, create-clusterset, install-governance-policy-framework, install-operator, setup-mesh, install-metallb, install-gateway-api, setup-test-issuer" ;;
+        err "Unknown action: '${ACTION}'. Valid: check-host, create-cluster, install-olm, install-cert-manager, install-managed-serviceaccount, init-ocm, join-cluster, create-clusterset, install-governance-policy-framework-hub, install-governance-policy-framework, install-operator, setup-mesh, install-metallb, install-gateway-api, setup-test-issuer" ;;
 esac
