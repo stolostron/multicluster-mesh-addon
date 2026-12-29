@@ -47,7 +47,7 @@ samples/policygenerator/
   istiocni/                    # IstioCNI policy bundle, OpenShift and ambient
 ```
 
-> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately with the pre-built [policy-istiocni.yaml](../samples/policy-istiocni.yaml) sample or the [istiocni bundle](../samples/policygenerator/istiocni/policygenerator.yaml), with a Placement covering all clusters that need CNI.
+> **Note:** IstioCNI (required on OpenShift and for ambient mode) is a cluster-level prerequisite, not a per-mesh resource. Manage it separately with the [istiocni bundle](../samples/policygenerator/istiocni/policygenerator.yaml), with a Placement covering all clusters that need CNI.
 
 When CNI is used, wait for the IstioCNI policies to report `Compliant` before deploying mesh workloads.
 This includes checking that `IstioCNI/default` reports `Ready=True`.
@@ -116,9 +116,9 @@ These steps apply to the istio bundle; the operator and IstioCNI bundles are per
 PolicyGenerator requires all manifest paths to be within the build directory tree.
 Set each environment's namespace, Placement, and mesh-name label in its copy of `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the policy's metadata.
 
-If multiple meshes share a hub namespace, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh, for example `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
+If multiple meshes share a hub namespace or select the same spoke, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh, for example `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
 The generated ConfigurationPolicy names also derive from `policies[].name`, so unique policy names keep the templates distinct on a spoke the meshes share.
-Like the Istio objects themselves, that means the bundle serves one mesh per spoke.
+On shared spokes, each mesh also needs its own Istio revision, discovery selectors, and gateway ownership. See [Multiple meshes on shared clusters](multiple-meshes.md).
 For other changes to the Istio values, such as enabling DNS capture for services that exist only in remote clusters, see [Customize Istio](user-guide.md#customize-istio).
 
 Copy the `samples/policygenerator/istio/` directory for each environment and set the values in its `policygenerator.yaml`:
@@ -157,23 +157,26 @@ See the [ACM PolicyGenerator documentation][PolicyGenerator] and [managing clust
 
 The operator and IstioCNI policies are fleet-scoped and typically outlive the mesh; deleting them removes the operator or CNI from every selected cluster, so skip them when tearing down only a single mesh.
 
-Delete the generated Istio policies and their binding on the hub. Use the namespace configured in `policyDefaults.namespace`. If you changed the generated resource names, use those names instead:
+Delete the generated Istio policies and their binding on the hub. Use the same build directory, configuration, and namespace you applied:
 
 ```bash
-kubectl delete policy policy-istio policy-istio-readiness -n mesh-system
-kubectl delete placementbinding binding-istio -n mesh-system
+kustomize build --enable-alpha-plugins samples/policygenerator/istio \
+  | kubectl delete -n mesh-system -f -
 ```
+
+For the sample, this deletes the `policy-istio` and `policy-istio-readiness` Policies and the `binding-istio` PlacementBinding.
+If you copied the directory or renamed the policies, build that copy and use its namespace instead.
 
 The generated enforce templates set `pruneObjectBehavior: DeleteIfCreated`.
 Deleting the policy also removes the Istio CR and east-west gateway it created on the spokes. The cacerts check is inform and creates nothing.
 Pruning is asynchronous and only covers objects the policy created.
 
-If the `Istio/default` CR already existed before the policy was applied, delete it on each spoke.
-Replace the example context names with those from your kubeconfig:
+If an Istio CR or Gateway predated the policy and belongs to the mesh you are retiring, remove it separately. For example, the single-mesh sample uses `Istio/default`. For shared spokes, set `ISTIO_NAME` to the departing mesh's Istio CR name. Replace the example context names with those from your kubeconfig:
 
 ```bash
+ISTIO_NAME=default
 for CONTEXT in context-for-cluster1 context-for-cluster2; do
-  kubectl --context "$CONTEXT" delete istio.sailoperator.io default --ignore-not-found
+  kubectl --context "$CONTEXT" delete istio.sailoperator.io "$ISTIO_NAME" --ignore-not-found
 done
 ```
 
