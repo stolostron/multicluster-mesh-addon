@@ -11,7 +11,6 @@ This page covers the [PolicyGenerator] + Kustomize approach for users who manage
 - The [PolicyGenerator Kustomize plugin][PolicyGenerator] must be installed. For ACM, the CLI is available from the OpenShift console. See [Red Hat's download instructions][policygenerator-download]. Follow the [installation instructions][policygenerator-install] to set up the local Kustomize plugin.
 - The governance-policy-framework and config-policy-controller add-ons must be enabled on the managed clusters. See [Install the Service Mesh Operator](operator-installation.md) for setup.
 - The MultiClusterMesh must be created and reporting `status.controlPlaneNamespace`.
-- The generated policy gates the Istio CR on `Secret/cacerts`, so the mesh must use addon-managed trust (`spec.security.trust.certManager.issuerRef.name`). When not using the trust, remove the `cacerts.yaml` manifest from the `policies[].manifests` list.
 - Compatible Gateway API CRDs are available on each spoke. If they are not already present, see [Install Gateway API CRDs](operator-installation.md#install-gateway-api-crds).
 
 ## How it works
@@ -29,7 +28,9 @@ The Istio manifests use hub templates to read the control plane namespace from t
 
 The templates use the root Policy's namespace and mesh-name label. The Policy must be in the same namespace as the MultiClusterMesh, because the default hub-template resolver restricts `lookup` to the policy namespace.
 
-The generated policy also includes an inform ConfigurationPolicy that waits for `Secret/cacerts`. `orderManifests` chains the templates so that the Istio template depends on the cacerts check, and the gateway depends on the Istio template. The check stops reevaluating after its first success, meaning that removing cacerts later does not delete the Istio CR. However, deleting the policy still prunes it because the enforce templates use `DeleteIfCreated`.
+With addon-managed trust, the generated policy waits for the addon's `cacerts` Secret before installing Istio and the east-west gateway.
+Without addon-managed trust, it skips this wait automatically, and you are responsible for configuring shared trust for cross-cluster communication.
+Removing `cacerts` after installation does not delete Istio or the gateway, but deleting the policy still removes the resources it created.
 
 ## Sample directory structure
 
@@ -40,7 +41,7 @@ samples/policygenerator/
   kustomization.yaml           # references policygenerator.yaml as a generator
   policygenerator.yaml         # PolicyGenerator CR defining policies and manifests
   istio-manifests/
-    cacerts.yaml               # Secret check that gates the Istio CR
+    cacerts.yaml               # Wait for certificates before installation if the add-on manages trust
     istio.yaml                 # Istio CR with hub templates
     eastwest-gateway.yaml      # Gateway with hub templates
 ```

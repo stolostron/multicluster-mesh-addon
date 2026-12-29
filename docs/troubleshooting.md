@@ -153,7 +153,10 @@ Common causes:
 
 ### Istio policy stays Pending/NonCompliant until cacerts exists
 
-The policy sample gates the Istio CR and gateway on `Secret/cacerts`. A newly selected cluster stays Pending (or NonCompliant while the inform check reports the missing Secret) until the addon distributes cacerts. Check the inform `ConfigurationPolicy` message and the [cacerts distribution steps](#no-cacerts-secret-on-spoke-clusters-trustdistributedfalse). The check latches after the first success, so deleting cacerts later does not change the policy or delete the Istio CR.
+With addon-managed trust, installation waits for the addon to distribute the `cacerts` Secret.
+The policy reports Pending or NonCompliant during this wait.
+If installation does not progress, check the policy's status message and follow the [cacerts distribution steps](#no-cacerts-secret-on-spoke-clusters-trustdistributedfalse).
+Without addon-managed trust, the sample skips this wait automatically.
 
 ### Mesh shows PlacementNotFound
 

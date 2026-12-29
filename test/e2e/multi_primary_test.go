@@ -62,9 +62,6 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 		Step("Applying mesh Placement sample (ClusterSet binding and Placement)")
 		hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "mesh-placement.yaml"), nil, meshNS)
 
-		Step("Setting up cert-manager trust chain in %s", meshNS)
-		hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "cert-manager-issuer.yaml"), nil, meshNS)
-
 		Step("Labeling ManagedClusters with network identity")
 		for cluster := range spokeClients {
 			mc := &clusterv1.ManagedCluster{}
@@ -80,10 +77,9 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 			ObjectMeta: metav1.ObjectMeta{Name: meshName, Namespace: meshNS},
 		}
 
-		Step("Waiting for the mesh to become ready")
+		Step("Waiting for the control plane namespace to be assigned")
 		Eventually(func(g Gomega) {
 			g.Expect(hubClient.Get(ctx, key.For(mesh), mesh)).To(Succeed())
-			g.Expect(meta.IsStatusConditionTrue(mesh.Status.Conditions, meshv1alpha1.ConditionReady)).To(BeTrue())
 			g.Expect(mesh.Status.ControlPlaneNamespace).NotTo(BeEmpty())
 		}).Should(Succeed())
 		cpNamespace = mesh.Status.ControlPlaneNamespace
@@ -91,7 +87,9 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 		Step("Verifying control plane namespace exists with mesh identity labels")
 		for _, spokeClient := range spokeClients {
 			ns := &corev1.Namespace{}
-			Expect(spokeClient.Get(ctx, key.Of(cpNamespace), ns)).To(Succeed())
+			Eventually(func() error {
+				return spokeClient.Get(ctx, key.Of(cpNamespace), ns)
+			}).Should(Succeed())
 			Expect(ns.Labels).To(HaveKey(meshcontroller.IstioNetworkLabel))
 			Expect(ns.Labels[meshcontroller.MeshNameLabel]).To(Equal(mesh.Name))
 			Expect(ns.Labels[meshcontroller.MeshNamespaceLabel]).To(Equal(mesh.Namespace))
@@ -153,10 +151,25 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 			hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "policy-istio-control-plane.yaml"), nil, meshNS)
 
 			Step("Waiting for the IstioCNI policy to become Compliant")
-			waitForPolicyCompliant(ctx, "policy-istiocni", meshNS)
+			waitForPolicyCompliance(ctx, "policy-istiocni", meshNS, "Compliant", spokeClients)
+
+			Step("Waiting for Istio policy to report NonCompliant per-cluster")
+			waitForPolicyCompliance(ctx, "policy-istio-sample-mesh", meshNS, "NonCompliant", spokeClients)
+
+			Step("Waiting for enforce templates to report pending dependencies on the hub")
+			waitForEnforceTemplatesPending(ctx, "policy-istio-sample-mesh", meshNS, spokeClients)
+
+			Step("Creating the referenced issuer to release the bootstrap gate")
+			hubClient.ApplyFile(ctx, filepath.Join(samplesDir, "cert-manager-issuer.yaml"), nil, meshNS)
+
+			Step("Waiting for trust distribution and mesh readiness")
+			Eventually(func(g Gomega) {
+				g.Expect(hubClient.Get(ctx, key.For(mesh), mesh)).To(Succeed())
+				g.Expect(meta.IsStatusConditionTrue(mesh.Status.Conditions, meshv1alpha1.ConditionReady)).To(BeTrue())
+			}).WithTimeout(5 * time.Minute).Should(Succeed())
 
 			Step("Waiting for the Istio control plane policy to become Compliant")
-			waitForPolicyCompliant(ctx, "policy-istio-sample-mesh", meshNS)
+			waitForPolicyCompliance(ctx, "policy-istio-sample-mesh", meshNS, "Compliant", spokeClients)
 
 			for cluster, spokeClient := range spokeClients {
 				Step("Waiting for istiod to be ready on %s", cluster)
@@ -232,6 +245,9 @@ var _ = Describe("Multi-primary data plane", Ordered, Serial, func() {
 })
 
 var (
+	policyGVK = schema.GroupVersionKind{
+		Group: "policy.open-cluster-management.io", Version: "v1", Kind: "Policy",
+	}
 	istioGVK = schema.GroupVersionKind{
 		Group: "sailoperator.io", Version: "v1", Kind: "Istio",
 	}
@@ -240,14 +256,8 @@ var (
 	}
 )
 
-// waitForPolicyCompliant waits until the policy reports Compliant on every spoke cluster
-// and reports no other cluster. The aggregate status is not checked: it can be Compliant
-// while a spoke has not reported yet, and when it fails it hides which spoke is missing
-// or noncompliant.
-func waitForPolicyCompliant(ctx context.Context, name, namespace string) {
-	policyGVK := schema.GroupVersionKind{
-		Group: "policy.open-cluster-management.io", Version: "v1", Kind: "Policy",
-	}
+// waitForPolicyCompliance checks every expected cluster because the aggregate status can omit clusters that have not reported yet.
+func waitForPolicyCompliance(ctx context.Context, name, namespace, compliance string, clients map[string]*util.E2EClient) {
 	Eventually(func(g Gomega) {
 		policy := &unstructured.Unstructured{}
 		policy.SetGroupVersionKind(policyGVK)
@@ -267,17 +277,53 @@ func waitForPolicyCompliant(ctx context.Context, name, namespace string) {
 				states[cluster] = state
 			}
 		}
-		for cluster := range spokeClients {
-			g.Expect(states).To(HaveKeyWithValue(cluster, "Compliant"),
-				"policy %s/%s is not Compliant on %s; per-cluster compliance: %v",
-				namespace, name, cluster, states)
+		for cluster := range clients {
+			g.Expect(states).To(HaveKeyWithValue(cluster, compliance),
+				"policy %s/%s is not %s on %s; per-cluster compliance: %v",
+				namespace, name, compliance, cluster, states)
 		}
 		// Every spoke is present at this point, so equal length means no other cluster reported.
-		g.Expect(states).To(HaveLen(len(spokeClients)),
+		g.Expect(states).To(HaveLen(len(clients)),
 			"policy %s/%s reports status for clusters outside the spokes; per-cluster compliance: %v",
 			namespace, name, states)
 	}).WithTimeout(5 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
-	Success("Policy %s/%s is Compliant on all clusters", namespace, name)
+	Success("Policy %s/%s is %s on all selected clusters", namespace, name, compliance)
+}
+
+func waitForEnforceTemplatesPending(ctx context.Context, name, namespace string, clients map[string]*util.E2EClient) {
+	for cluster := range clients {
+		Eventually(func(g Gomega) {
+			policy := &unstructured.Unstructured{}
+			policy.SetGroupVersionKind(policyGVK)
+			g.Expect(hubClient.Get(ctx, key.Of(namespace+"."+name, cluster), policy)).To(Succeed())
+			templates, _, err := unstructured.NestedSlice(policy.Object, "spec", "policy-templates")
+			g.Expect(err).NotTo(HaveOccurred())
+			details, _, err := unstructured.NestedSlice(policy.Object, "status", "details")
+			g.Expect(err).NotTo(HaveOccurred())
+			enforceCount := 0
+			for _, entry := range templates {
+				template, ok := entry.(map[string]any)
+				g.Expect(ok).To(BeTrue())
+				action, _, err := unstructured.NestedString(template, "objectDefinition", "spec", "remediationAction")
+				g.Expect(err).NotTo(HaveOccurred())
+				if action != "enforce" {
+					continue
+				}
+				enforceCount++
+				templateName, _, err := unstructured.NestedString(template, "objectDefinition", "metadata", "name")
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(templateName).NotTo(BeEmpty())
+				dependencies, _, err := unstructured.NestedSlice(template, "extraDependencies")
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(dependencies).NotTo(BeEmpty(), "enforce template %s has no dependencies on %s", templateName, cluster)
+				g.Expect(details).To(ContainElement(And(
+					HaveKeyWithValue("templateMeta", HaveKeyWithValue("name", templateName)),
+					HaveKeyWithValue("compliant", "Pending"),
+				)), "enforce template %s is not waiting for dependencies on %s; details: %v", templateName, cluster, details)
+			}
+			g.Expect(enforceCount).To(BeNumerically(">", 0), "policy %s has no enforce templates on %s", name, cluster)
+		}).WithTimeout(5 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
+	}
 }
 
 // waitForPrunedResource waits until a cluster-scoped resource is gone from every spoke.
