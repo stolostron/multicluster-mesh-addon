@@ -13,6 +13,7 @@ When the addon manages trust, the policy samples supplied in this repository wai
 
 - [Quick Start](#quick-start) - Get up and running in minutes
 - [Architecture](docs/architecture.md) - How the addon works
+- [Multiple meshes on shared clusters](docs/multiple-meshes.md) - Run independent meshes on overlapping managed clusters with PolicyGenerator
 - [User Guide](docs/user-guide.md) - Detailed setup walkthrough with explanations
 - [Install the Service Mesh Operator](docs/operator-installation.md) - Install Sail or OSSM using OperatorPolicy
 - [Configure Istio with PolicyGenerator](docs/istio-policygenerator.md) - Generate ACM policies from Istio manifests with Kustomize
