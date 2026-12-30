@@ -1,0 +1,10 @@
+# Inform-mode readiness check: the policy stays NonCompliant until the east-west gateway reports Programmed.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: eastwestgateway
+  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace (index .PolicyMetadata.labels "mesh.open-cluster-management.io/mesh-name")).status.controlPlaneNamespace hub}}'
+status:
+  conditions:
+    - type: Programmed
+      status: "True"

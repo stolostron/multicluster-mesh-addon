@@ -11,9 +11,9 @@ On OpenShift, you'll also explore the mesh in the OpenShift Service Mesh (OSSM) 
 You can [run an interactive demo](#run-the-interactive-demo) or [follow the OpenShift walkthrough](#openshift-walkthrough) at your own pace.
 A local kind demo is also available if you don't have an OpenShift environment.
 
-> **Note:** The walkthrough targets OpenShift and uses `oc` with the OSSM operator policy sample, `samples/operator-policy-ossm.yaml`.
-> The interactive demo runs the equivalent flow on kind with `kubectl` and the Sail operator policy sample, `samples/operator-policy-sail.yaml`, via `make demo-sail`.
-> Both use the same mesh sample, `samples/basic.yaml`.
+> **Note:** The walkthrough targets OpenShift and uses `oc` with the OSSM operator.
+> The interactive demo runs the equivalent flow on kind with `kubectl` and the Sail operator via `make demo-sail`.
+> Both generate their operator policy from `samples/policygenerator/operator/` and apply the same mesh sample, `samples/basic.yaml`.
 
 ## Before you begin
 
@@ -239,17 +239,18 @@ oc --context "$HUB_CONTEXT" apply \
 ### 5. Install the mesh operator
 
 Each mesh member needs the OSSM operator to run Istio.
-Apply an OperatorPolicy on the hub to install it on cluster1 and cluster2.
+Generate its OperatorPolicy on the hub from the [operator bundle](../samples/policygenerator/operator/ossm/policygenerator.yaml) to install it on cluster1 and cluster2.
 The policy uses `mesh-placement`, so it will also install the operator when you select cluster3 later.
 See [Install the Service Mesh Operator](operator-installation.md) for governance framework setup, version pinning, and adding clusters later.
 
-Apply the policy and let the operator deploy in the background while you create the mesh.
+Generate the policy and let the operator deploy in the background while you create the mesh.
 Step 7 waits for it to report `Compliant` together with the Istio policies:
 
 ~~~bash
-oc --context "$HUB_CONTEXT" apply \
-  -n "$MESH_NAMESPACE" \
-  -f samples/operator-policy-ossm.yaml
+render_dir=/tmp/mcm-addon-demo/operator/ossm
+mkdir -p "$render_dir"
+kustomize build --enable-alpha-plugins samples/policygenerator/operator/ossm > "$render_dir/bundle.yaml"
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
 ### 6. Create the mesh
@@ -296,41 +297,38 @@ echo "$CP_NAMESPACE"
 The clusters now have the trust and discovery resources they need.
 Install the Istio components through ACM policies that use the same Placement as the mesh, so they apply to the same selected clusters.
 
-For OpenShift, install [Istio CNI](../samples/policy-istiocni.yaml) first with its own policy:
+For OpenShift, install Istio CNI first with its own policy generated from the [CNI bundle](../samples/policygenerator/istiocni/policygenerator.yaml):
 
 ~~~bash
-oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f samples/policy-istiocni.yaml
+render_dir=/tmp/mcm-addon-demo/istiocni
+mkdir -p "$render_dir"
+kustomize build --enable-alpha-plugins samples/policygenerator/istiocni > "$render_dir/bundle.yaml"
+oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
-Generate the Istio policy with the [PolicyGenerator sample](../samples/policygenerator/policygenerator.yaml), which reads the control plane namespace from the mesh status and resolves each cluster's name and network from hub state.
+Generate the Istio policy with the [PolicyGenerator sample](../samples/policygenerator/istio/policygenerator.yaml), which reads the control plane namespace from the mesh status and resolves each cluster's name and network from hub state.
 Build the sample and apply the bundle.
 The built bundle stays in the render directory for inspection:
 
 ~~~bash
-render_dir=$(mktemp -d)
-kustomize build --enable-alpha-plugins samples/policygenerator > "$render_dir/bundle.yaml"
+render_dir=/tmp/mcm-addon-demo/istio
+mkdir -p "$render_dir"
+kustomize build --enable-alpha-plugins samples/policygenerator/istio > "$render_dir/bundle.yaml"
 oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.yaml"
 ~~~
 
 The operator has been deploying in the background since step 5, and the Istio policy applies the control plane once it is ready.
-Apply a small readiness policy that inform-checks the Istio `Ready` condition and the east-west gateway's `Programmed` status, so its `Compliant` means the control planes are up and the gateways are programmed:
+The istio-readiness policy inform-checks the Istio `Ready` condition and the east-west gateway's `Programmed` status, so its `Compliant` means the control planes are up and the gateways are programmed.
+The readiness policies check objects that only the enforce policies create, so on the fresh demo clusters their `Compliant` also means the CNI and Istio objects are applied.
+
+Wait for the operator and readiness policies to report `Compliant`:
 
 ~~~bash
-oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f hack/demo/policy-istio-readiness.yaml
-~~~
-
-Wait for the operator, CNI, and readiness policies to report `Compliant`:
-
-~~~bash
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-ossm-operator -n "$MESH_NAMESPACE" --timeout=5m
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-istiocni -n "$MESH_NAMESPACE" --timeout=10m
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-istio-readiness -n "$MESH_NAMESPACE" --timeout=5m
+for POLICY in policy-ossm-operator policy-istiocni-readiness policy-istio-readiness; do
+  oc --context "$HUB_CONTEXT" wait \
+    --for="jsonpath={.status.compliant}=Compliant" \
+    "policy/${POLICY}" -n "$MESH_NAMESPACE" --timeout=10m
+done
 ~~~
 
 For pre-built policies without build tools, see [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
@@ -490,11 +488,11 @@ oc --context "$HUB_CONTEXT" get \
 ~~~
 
 The policies already select it, so the operator and Istio roll out without a new apply.
-Wait for the operator, CNI, and readiness policies to report `Compliant` on cluster3.
+Wait for the operator and readiness policies to report `Compliant` on cluster3.
 The wait is per cluster because the policies are already `Compliant` on the first two clusters, so waiting on their overall status would return before cluster3 reports:
 
 ~~~bash
-for POLICY in policy-ossm-operator policy-istiocni policy-istio-readiness; do
+for POLICY in policy-ossm-operator policy-istiocni-readiness policy-istio-readiness; do
   oc --context "$HUB_CONTEXT" wait \
     --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_C}\")].compliant}=Compliant" \
     "policy/${POLICY}" -n "$MESH_NAMESPACE" --timeout=10m
@@ -627,10 +625,10 @@ for CLUSTER in "$CLUSTER_A" "$CLUSTER_B" "$CLUSTER_C"; do
 done
 ~~~
 
-Finally, remove the render directory:
+Finally, remove the built policy bundles:
 
 ~~~bash
-rm -rf "$render_dir"
+rm -rf /tmp/mcm-addon-demo
 ~~~
 
 > **Note:** The add-on and the operators remain installed: the mesh operator, cert-manager, and on OpenShift the console's Kiali operator and `OSSMConsole` resource.

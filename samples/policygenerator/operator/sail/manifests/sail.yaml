@@ -1,0 +1,20 @@
+# Installs the Sail operator on vanilla Kubernetes clusters.
+#
+# Optional version pinning (replace upgradeApproval Automatic with None when restricting upgrades to listed versions):
+#   subscription.startingCSV: sail-operator.v1.23.0
+#   versions: [sail-operator.v1.23.0]
+apiVersion: policy.open-cluster-management.io/v1beta1
+kind: OperatorPolicy
+metadata:
+  name: sail-operator
+spec:
+  remediationAction: enforce
+  severity: medium
+  complianceType: musthave
+  upgradeApproval: Automatic
+  subscription:
+    namespace: sail-operator
+    name: sailoperator
+    source: operatorhubio-catalog
+    sourceNamespace: olm
+    channel: stable

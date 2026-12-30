@@ -59,24 +59,20 @@ See [Step 8 of the User Guide](../docs/user-guide.md#step-8-configure-istio) for
 ## Hub (PolicyGenerator for GitOps)
 
 Decomposed manifests with hub templates for use with the [PolicyGenerator Kustomize plugin](../docs/istio-policygenerator.md#prerequisites). Suitable for GitOps workflows with Kustomize or ArgoCD.
+See [policygenerator/README.md](policygenerator/README.md) for the common setup shared by the bundles.
 
 | Path | Purpose |
 |------|---------|
-| [policygenerator/kustomization.yaml](policygenerator/kustomization.yaml) | Kustomize entry point |
-| [policygenerator/policygenerator.yaml](policygenerator/policygenerator.yaml) | PolicyGenerator CR defining policies |
-| [policygenerator/istio-manifests/istio.yaml](policygenerator/istio-manifests/istio.yaml) | Istio CR with hub templates |
-| [policygenerator/istio-manifests/eastwest-gateway.yaml](policygenerator/istio-manifests/eastwest-gateway.yaml) | East-west Gateway with hub templates |
-| [policygenerator/istio-manifests/cacerts.yaml](policygenerator/istio-manifests/cacerts.yaml) | `Secret/cacerts` check that gates the Istio CR |
+| [policygenerator/istio/](policygenerator/istio/policygenerator.yaml) | Istio control plane bundle, per mesh (manifests use hub templates, gated on `Secret/cacerts`) |
+| [policygenerator/operator/](policygenerator/operator/sail/policygenerator.yaml) | Operator policy bundle, `sail/` or `ossm/` per platform |
+| [policygenerator/istiocni/](policygenerator/istiocni/policygenerator.yaml) | IstioCNI policy bundle, OpenShift and ambient |
 
-IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately using [policy-istiocni.yaml](policy-istiocni.yaml).
-
-The sample targets the `mesh-system` namespace, the `sample-mesh` mesh, and the `mesh-placement` Placement.
-If yours differ, edit `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, and `policyDefaults.placement.placementName` in `policygenerator.yaml` before building, and use that namespace in the -n flags below.
+IstioCNI (OpenShift/ambient) is a cluster-level prerequisite. Manage it separately with the pre-built [policy-istiocni.yaml](policy-istiocni.yaml) or the [istiocni bundle](policygenerator/istiocni/policygenerator.yaml).
 
 Build the directory and apply the bundle:
 
 ```bash
-kustomize build --enable-alpha-plugins samples/policygenerator \
+kustomize build --enable-alpha-plugins samples/policygenerator/istio \
   | kubectl apply -n mesh-system -f -
 ```
 

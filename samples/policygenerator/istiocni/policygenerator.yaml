@@ -1,0 +1,27 @@
+# Generates the IstioCNI policies (policy-istiocni and policy-istiocni-readiness), required on OpenShift and for ambient mode.
+# See samples/policygenerator/README.md for the common setup and the full build procedure.
+#
+# IstioCNI is a cluster-level prerequisite applied once per fleet, not per mesh.
+# In this example we bind it to the sample mesh-placement, but real deployments should use a placement not tied to any mesh.
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: istiocni
+placementBindingDefaults:
+  name: binding-istiocni
+policyDefaults:
+  namespace: mesh-system
+  remediationAction: enforce
+  severity: medium
+  pruneObjectBehavior: DeleteIfCreated
+  placement:
+    placementName: mesh-placement
+policies:
+  - name: policy-istiocni
+    manifests:
+      - path: manifests/istiocni-namespace.yaml
+      - path: manifests/istiocni.yaml
+  - name: policy-istiocni-readiness
+    remediationAction: inform
+    manifests:
+      - path: manifests/istiocni-ready.yaml

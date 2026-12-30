@@ -1,0 +1,9 @@
+# Inform-mode readiness check: the policy stays NonCompliant until the Istio control plane reports Ready.
+apiVersion: sailoperator.io/v1
+kind: Istio
+metadata:
+  name: default
+status:
+  conditions:
+    - type: Ready
+      status: "True"
