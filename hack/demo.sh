@@ -570,7 +570,7 @@ When you're ready to clean up:
 - Delete the bookinfo namespace on each spoke.
 - Delete the ${MESH_NAMESPACE} namespace on the hub; the mesh finalizer and policy pruning clean up the spokes, including Istio and IstioCNI, asynchronously.
 - Remove mesh-demo labels and restore the clusters' original network labels.
-- Delete ${POLICY_RENDER_DIR}, containing the built Istio policy bundle.
+- Delete ${POLICY_RENDER_DIR}, containing the built policy bundles.
 
 The add-on and the operators stay installed.
 EOF

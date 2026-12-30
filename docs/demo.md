@@ -319,25 +319,16 @@ oc --context "$HUB_CONTEXT" apply -n "$MESH_NAMESPACE" -f "$render_dir/bundle.ya
 
 The operator has been deploying in the background since step 5, and the Istio policy applies the control plane once it is ready.
 The istio-readiness policy inform-checks the Istio `Ready` condition and the east-west gateway's `Programmed` status, so its `Compliant` means the control planes are up and the gateways are programmed.
+The readiness policies check objects that only the enforce policies create, so on the fresh demo clusters their `Compliant` also means the CNI and Istio objects are applied.
 
-Wait for the operator, CNI, and Istio policies to report `Compliant`:
+Wait for the operator and readiness policies to report `Compliant`:
 
 ~~~bash
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-ossm-operator -n "$MESH_NAMESPACE" --timeout=5m
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-istiocni -n "$MESH_NAMESPACE" --timeout=10m
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-istiocni-readiness -n "$MESH_NAMESPACE" --timeout=10m
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-istio -n "$MESH_NAMESPACE" --timeout=5m
-oc --context "$HUB_CONTEXT" wait \
-  --for="jsonpath={.status.compliant}=Compliant" \
-  policy/policy-istio-readiness -n "$MESH_NAMESPACE" --timeout=5m
+for POLICY in policy-ossm-operator policy-istiocni-readiness policy-istio-readiness; do
+  oc --context "$HUB_CONTEXT" wait \
+    --for="jsonpath={.status.compliant}=Compliant" \
+    "policy/${POLICY}" -n "$MESH_NAMESPACE" --timeout=10m
+done
 ~~~
 
 For pre-built policies without build tools, see [Step 8 of the user guide](user-guide.md#step-8-configure-istio).
@@ -497,11 +488,11 @@ oc --context "$HUB_CONTEXT" get \
 ~~~
 
 The policies already select it, so the operator and Istio roll out without a new apply.
-Wait for the operator, CNI, and readiness policies to report `Compliant` on cluster3.
+Wait for the operator and readiness policies to report `Compliant` on cluster3.
 The wait is per cluster because the policies are already `Compliant` on the first two clusters, so waiting on their overall status would return before cluster3 reports:
 
 ~~~bash
-for POLICY in policy-ossm-operator policy-istiocni policy-istiocni-readiness policy-istio-readiness; do
+for POLICY in policy-ossm-operator policy-istiocni-readiness policy-istio-readiness; do
   oc --context "$HUB_CONTEXT" wait \
     --for="jsonpath={.status.status[?(@.clustername==\"${CLUSTER_C}\")].compliant}=Compliant" \
     "policy/${POLICY}" -n "$MESH_NAMESPACE" --timeout=10m

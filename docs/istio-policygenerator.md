@@ -55,6 +55,10 @@ See [Step 8 of the user guide](user-guide.md#step-8-configure-istio) for the app
 
 ## Build and apply
 
+The samples target the `mesh-system` namespace and the `mesh-placement` Placement, and the istio bundle additionally targets the `sample-mesh` mesh.
+If yours differ, set them before building, and use your namespace in the `-n` flags below.
+See [Per-environment customization](#per-environment-customization) for the istio bundle and the [samples README](../samples/policygenerator/README.md) for the operator and IstioCNI bundles.
+
 Build and apply the bundles; the policies reconcile and converge automatically:
 
 Pick the operator that matches your platform, `sail/` on vanilla Kubernetes or `ossm/` on OpenShift:
@@ -117,7 +121,7 @@ PolicyGenerator requires all manifest paths to be within the build directory tre
 Set each environment's namespace, Placement, and mesh-name label in its copy of `policygenerator.yaml`. The Istio manifests read the namespace and mesh name from the policy's metadata.
 
 If multiple meshes share a hub namespace or select the same spoke, set `policies[].name` and `placementBindingDefaults.name` to unique values for each mesh, for example `policy-istio-sample-mesh` and `binding-istio-sample-mesh`.
-The generated ConfigurationPolicy names also derive from `policies[].name`, so unique policy names keep the templates distinct on a spoke the meshes share.
+Unique names separate the hub resources and generated templates, but the Istio objects are still cluster-scoped.
 On shared spokes, each mesh also needs its own Istio revision, discovery selectors, and gateway ownership. See [Multiple meshes on shared clusters](multiple-meshes.md).
 For other changes to the Istio values, such as enabling DNS capture for services that exist only in remote clusters, see [Customize Istio](user-guide.md#customize-istio).
 
@@ -132,6 +136,8 @@ my-mesh-config/
       cacerts.yaml
       istio.yaml
       eastwest-gateway.yaml
+      istio-ready.yaml
+      eastwest-gateway-ready.yaml
   staging/
     kustomization.yaml
     policygenerator.yaml         # staging namespace, Placement, and mesh-name label
@@ -139,6 +145,8 @@ my-mesh-config/
       cacerts.yaml
       istio.yaml
       eastwest-gateway.yaml
+      istio-ready.yaml
+      eastwest-gateway-ready.yaml
 ```
 
 Build and apply a specific environment:
