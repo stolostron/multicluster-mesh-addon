@@ -43,10 +43,10 @@ Each istiod runs in its mesh's control plane namespace alongside that mesh's eas
 
 ## Set up each mesh on the hub
 
-| Hub namespace | MultiClusterMesh name | Placement in that namespace | Generated policy name |
-|---|---|---|---|
-| `team-a-ns` | `mcm-team-a` | `mesh-placement` | `policy-istio-team-a` |
-| `team-b-ns` | `mcm-team-b` | `mesh-placement` | `policy-istio-team-b` |
+| Hub namespace | MultiClusterMesh name | Placement in that namespace | Enforce policy name | Readiness policy name |
+|---|---|---|---|---|
+| `team-a-ns` | `mcm-team-a` | `mesh-placement` | `policy-istio-team-a` | `policy-istio-readiness-team-a` |
+| `team-b-ns` | `mcm-team-b` | `mesh-placement` | `policy-istio-team-b` | `policy-istio-readiness-team-b` |
 
 In this example, the administrator of the ACM hub cluster creates both hub namespaces and assigns `cluster1` and `cluster2` to the shared ManagedClusterSet. The hub administrator applies `samples/mesh-placement.yaml` in each namespace to create the ManagedClusterSetBinding and the initial `mesh-placement` Placement. Creating each binding requires cluster-scoped `create` permission on `managedclustersets/bind` for the shared set. [Placement setup](user-guide.md#step-4-create-a-placement) · [OCM ClusterSet permissions](https://open-cluster-management.io/docs/concepts/cluster-inventory/managedclusterset/#clusterset-rbac-permission-control)
 
@@ -56,7 +56,7 @@ The hub administrator applies the issuer sample in each hub namespace to create 
 
 ## Configure the two PolicyGenerator builds
 
-Copy `samples/policygenerator/istio/` to `meshes/team-a` and `meshes/team-b`. In each copy's `policygenerator.yaml`, use its table row to set `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, `policyDefaults.placement.placementName`, and `policies[].name`. The distinct policy names give the generated ConfigurationPolicies unique names on the shared spokes. [Per-environment customization](istio-policygenerator.md#per-environment-customization)
+Copy `samples/policygenerator/istio/` to `meshes/team-a` and `meshes/team-b`. In each copy's `policygenerator.yaml`, use its table row to set `policyDefaults.namespace`, the mesh-name label under `policyDefaults.policyLabels`, `policyDefaults.placement.placementName`, and both `policies[].name` entries. The distinct policy names give the generated ConfigurationPolicies unique names on the shared spokes. [Per-environment customization](istio-policygenerator.md#per-environment-customization)
 
 In each copy's `manifests/istio.yaml`, merge the following fields into the sample. The values shown are for Team A. For Team B, use `mcm-team-b` and `team-b-ns`. Preserve the sample's hub templates for the control plane namespace, trust domain, mesh ID, cluster name, and network.
 
@@ -84,13 +84,18 @@ Discovery selectors provide soft multi-tenancy. Each istiod still watches namesp
 
 In `manifests/eastwest-gateway.yaml`, add `istio.io/rev: mcm-team-a` or `istio.io/rev: mcm-team-b` alongside the existing network label under `metadata.labels`. Both Gateways can use the name `eastwestgateway` because they live in separate control plane namespaces.
 
-The hub administrator builds each directory locally, applies the generated Policy and PlacementBinding to that team's hub namespace, and waits for the policy from the table to report `Compliant`. [Build and apply](istio-policygenerator.md#build-and-apply)
+In `manifests/istio-ready.yaml`, set the Istio object's `metadata.name` to the same CR name, `mcm-team-a` or `mcm-team-b`, so the readiness policy checks that team's own control plane.
+The `manifests/eastwest-gateway-ready.yaml` check needs no change because it targets the control plane namespace through the sample's hub template and the Gateway keeps the name `eastwestgateway`.
+
+The hub administrator builds each directory locally, applies the generated Policy and PlacementBinding to that team's hub namespace, and waits for the policies from the table to report `Compliant`. [Build and apply](istio-policygenerator.md#build-and-apply)
 
 ```bash
 kustomize build --enable-alpha-plugins meshes/team-a \
   | kubectl apply -n team-a-ns -f -
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
   policy/policy-istio-team-a -n team-a-ns --timeout=15m
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-readiness-team-a -n team-a-ns --timeout=15m
 ```
 
 ```bash
@@ -98,6 +103,8 @@ kustomize build --enable-alpha-plugins meshes/team-b \
   | kubectl apply -n team-b-ns -f -
 kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
   policy/policy-istio-team-b -n team-b-ns --timeout=15m
+kubectl wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-readiness-team-b -n team-b-ns --timeout=15m
 ```
 
 ## Check both control planes before enrolling workloads
