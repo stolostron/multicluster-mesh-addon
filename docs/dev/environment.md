@@ -103,7 +103,9 @@ For faster iteration, you can run the controller from your machine instead of de
 
 > **Note:** Your kubeconfig must have enough permissions to manage the addon's resources (ManifestWorks, Certificates, ManagedServiceAccounts, etc.).
 
-Generate and install the CRDs, create the controller namespace, then build and run:
+### Kind hub
+
+`make dev-env-base` creates the Kind hub and installs cert-manager, OCM with ManifestWorkReplicaSet, and ManagedServiceAccount. The hub kubeconfig would be `.kube/hub.config`.
 
 ```bash
 make dev-env-base
@@ -113,6 +115,24 @@ kubectl --kubeconfig=.kube/hub.config create namespace multicluster-mesh-system
 make build
 POD_NAMESPACE=multicluster-mesh-system ./bin/multicluster-mesh-addon controller --kubeconfig=.kube/hub.config
 ```
+
+### Existing hub
+
+For an existing OCP hub, use that cluster's kubeconfig. Install these on the hub before starting the controller:
+
+- OCM, or [Red Hat Advanced Cluster Management][ACM], with the ManifestWorkReplicaSet feature gate enabled
+- cert-manager
+- ManagedServiceAccount
+
+```bash
+make gen-crds
+kubectl --kubeconfig=/path/to/hub.config apply -f chart/crds/
+kubectl --kubeconfig=/path/to/hub.config create namespace multicluster-mesh-system
+make build
+POD_NAMESPACE=multicluster-mesh-system ./bin/multicluster-mesh-addon controller --kubeconfig=/path/to/hub.config
+```
+
+Replace `/path/to/hub.config` with the kubeconfig for that hub. The service mesh operator and the other [Bring Your Own Clusters](#bring-your-own-clusters-ocp) prerequisites still apply when you go on to deploy the addon or create a mesh.
 
 <!-- Reference links -->
 [ACM]: https://www.redhat.com/en/technologies/management/advanced-cluster-management
